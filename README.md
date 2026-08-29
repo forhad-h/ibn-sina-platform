@@ -1,0 +1,696 @@
+<div align="center">
+
+# Ibn Sina — AI-Augmented Intelligence Analysis & Decision Support
+
+**LLM-native reasoning over the full intelligence data lake.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Status: In Design](https://img.shields.io/badge/Status-In%20Design-blueviolet)](#-repository-status)
+[![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
+[![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
+
+> *"An AI partner that turns the data lake from sister projects into actionable intelligence."*
+
+**Part of a 5-project intelligence-platform portfolio.** See [idrisi-platform](https://github.com/forhad-h/idrisi-platform) (sense), [majid-platform](https://github.com/forhad-h/majid-platform) (track), [haytham-platform](https://github.com/forhad-h/haytham-platform) (test), and [nizam-platform](https://github.com/forhad-h/nizam-platform) (decide).
+
+</div>
+
+---
+
+## Elevator Pitch
+
+Ibn Sina is the **decision-support layer** on top of the al-Idrisi / Ibn Majid / Ibn al-Haytham / Nizam al-Mulk data lake. Natural-language queries across live OSINT, telemetry, cyber events, and operational state. Hybrid RAG (vector + BM25 + graph) with citations, multi-agent LangGraph workflows, automated PDF intelligence briefings, time-series anomaly prediction, and entity resolution across feeds. Pluggable LLM layer: Claude / GPT-4o in the cloud, Llama 3.3 70B on-premises for classified.
+
+This is the niche of **Palantir AIP, Anduril Lattice, Scale AI Thunderforge, Booz Allen Modzy** — built as an open, evaluated, production platform.
+
+**Dual-use**: Defense intelligence analysis (I&W, COA drafting, AAR generation, target package development) + commercial threat intel, supply-chain risk prediction, fraud detection, and competitive intelligence.
+
+---
+
+## 1. The Problem We're Solving
+
+The sibling projects ([al-Idrisi](https://github.com/forhad-h/idrisi-platform), [Ibn Majid](https://github.com/forhad-h/majid-platform), [Ibn al-Haytham](https://github.com/forhad-h/haytham-platform), [Nizam al-Mulk](https://github.com/forhad-h/nizam-platform)) provide the **data substrate** — a real-time stream of OSINT feeds, telemetry, cyber events, and operational state. But there's still a critical gap:
+
+**Humans cannot read 50,000 events per minute.**
+
+Modern defense and intelligence analysts are drowning in data:
+- A SOC analyst at a Fortune 500 sees **10,000+ alerts/day**; 95% are false positives
+- An intel officer at a Combatant Command sees **thousands of OSINT reports/day**; they read maybe 20
+- A supply chain risk manager monitors **millions of shipments**; they sample 0.01%
+- An emergency dispatcher handles **hundreds of incidents/shift**; critical patterns are missed
+
+Every modern defense AI initiative (Palantir AIP, Anduril Lattice, Scale AI Thunderforge, Lockheed Martin's Astris AI, Booz Allen Modzy) solves the same problem: **augment human cognition with AI that can read, correlate, summarize, and predict at machine speed**.
+
+We build an **AI-augmented intelligence analysis platform** that:
+- Accepts natural-language queries over the [al-Idrisi](https://github.com/forhad-h/idrisi-platform) / [Ibn Majid](https://github.com/forhad-h/majid-platform) / [Ibn al-Haytham](https://github.com/forhad-h/haytham-platform) / [Nizam al-Mulk](https://github.com/forhad-h/nizam-platform) data lake
+- Generates **automated intelligence briefings** (PDF) from live data
+- Performs **entity resolution** across multi-source feeds (link the same ship in AIS to a news article to a sanctions list)
+- Predicts threats via **time-series anomaly detection** and **graph-based reasoning**
+- Produces **after-action reports** from raw operational data
+- Runs **on-premises** (Llama 3 / Mistral / Qwen) for classified environments OR **cloud LLMs** (Claude, GPT-4, Gemini) for unclassified
+
+This is the **decision-support layer** that turns a data platform into a thinking partner.
+
+---
+
+## 2. Why This Project Wins
+
+| Reason | Detail |
+|---|---|
+| **Most unique 2026 signal** | Almost no candidates have shipped an LLM-native intelligence layer. The 2024-2026 "AI for defense" hiring surge makes this resume gold. |
+| **Closes the loop on the data lake** | Without AI, the upstream projects are dashboards. With Ibn Sina, they become a **system that reasons**. |
+| **Maps to the hottest defense contract** | Palantir AIP, Anduril Lattice, Scale Thunderforge, Booz Allen Modzy are all in this exact niche. |
+| **Maps to massive commercial market** | Palantir alone is $3B+ revenue. AI-for-X is the default narrative. |
+| **Demonstrates mastery across the stack** | LLMs + RAG + vector search + time-series + graphs + real-time data + RBAC + audit. This is the hardest project technically. |
+| **Real models you can run today** | Llama 3.3, Mistral, Qwen 2.5, plus GPT-4/Claude/Gemini APIs. Real embeddings, real eval benchmarks. |
+| **Real benchmarks exist** | MMLU, TruthfulQA, RAGAS, plus defense-specific datasets (NotebookLlama, FlashRAG_dense). |
+
+---
+
+## 3. Defense Use Cases
+
+- **Intelligence Analysis Automation**: AI co-analyst that reads SIGINT/HUMINT/OSINT and surfaces what matters
+- **Course of Action (COA) Drafting**: AI generates COA options from a tactical situation; human picks
+- **Threat Prediction**: Time-series ML predicts anomalous vessel/aircraft behavior before rules-based systems fire
+- **After-Action Review (AAR) Generation**: AI summarizes an operation into a doctrinal AAR
+- **Multi-INT Fusion**: Correlate SIGINT + GEOINT + HUMINT + OSINT + CYBINT into unified intelligence picture
+- **Target Package Development**: AI assists targeteers in building strike packages
+- **Indications & Warning (I&W)**: AI watches patterns, alerts commanders to emerging situations
+- **Mission Planning**: AI generates route options, risk assessments, logistic plans
+- **Foreign Language Document Triage**: AI translates + summarizes captured documents / intercepted comms
+- **Cyber Threat Intel Synthesis**: AI reads threat reports (MITRE ATT&CK, CVE feeds, dark web) and produces defensive recommendations
+
+**Standards Touchpoints**: DoD AI Ethical Principles (Responsible AI), NIST AI RMF, DoD 3000.09 (autonomous weapons review), JAIC/Army AI Integration Center patterns.
+
+---
+
+## 4. Commercial / Client Use Cases
+
+- **Enterprise Threat Intelligence**: Same data layer as al-Idrisi, but with AI synthesis → Managed Security Service Providers (MSSPs)
+- **Supply Chain Risk Prediction**: ML predicts which shipments will be delayed before they are → FedEx, Maersk, Walmart
+- **Competitive Intelligence Automation**: AI reads news, SEC filings, patent databases, job postings → Strategy consultancies, PE firms
+- **Fraud Detection at Scale**: Graph ML + LLM on transaction networks → Banks, payment processors
+- **Insurance Risk Assessment**: Multi-source data + ML for underwriting → Munich Re, AIG
+- **Newsroom Investigation**: Bellingcat-style AI co-investigator → Journalists, OSINT firms
+- **Regulatory Compliance Monitoring**: AI watches regulatory changes, classifies impact → Law firms, compliance teams
+- **Healthcare Surveillance**: Multi-source signals (claims, EHR, public health) for outbreak detection → CDC, WHO, hospital networks
+
+### Rebrand-able Product Names
+- **"Ibn Sina"** — Generic intelligence analysis
+- **"SentryAI"** — Security operations
+- **"Beacon"** — Supply chain foresight
+- **"Cartographer"** — Competitive intelligence
+- **"Sentinel LLM"** — Threat intel automation
+
+### Pricing Models
+- **Per-seat subscription**: $200-$2,000/month per analyst
+- **Per-query API**: $0.10-$2.00 per intelligence question
+- **Briefing generation**: $5-$50 per PDF briefing
+- **Enterprise license**: $100K-$1M+ annual contract
+
+---
+
+## 5. Technology Stack
+
+### LLM Layer (Multi-Model, Pluggable)
+| Tech | Purpose |
+|---|---|
+| **Anthropic Claude 3.5/4** | Best-in-class reasoning, long context (200K tokens) |
+| **OpenAI GPT-4o / o1** | Strong tool use, structured output |
+| **Google Gemini 2.0** | Multimodal, real-time |
+| **Meta Llama 3.3 70B / 405B** | Self-hosted, classified use |
+| **Mistral Large 2** | Open-weight, EU data residency |
+| **Qwen 2.5** | Strong multilingual, open-weight |
+| **Ollama / vLLM / TGI** | Local model serving |
+| **OpenRouter** | Unified API across providers |
+| **LiteLLM** | Routing, fallbacks, cost tracking |
+
+### Agent & Tool-Use Frameworks
+| Tech | Purpose |
+|---|---|
+| **LangGraph** | Stateful multi-agent workflows |
+| **CrewAI** | Role-based agent collaboration |
+| **AutoGen (Microsoft)** | Multi-agent conversations |
+| **Pydantic AI** | Type-safe agents with validation |
+| **MCP (Model Context Protocol)** | Tool integration standard |
+| **Semantic Kernel** | Microsoft .NET-friendly orchestration |
+
+### Retrieval-Augmented Generation (RAG)
+| Tech | Purpose |
+|---|---|
+| **Qdrant** | Vector database (Rust, fast) |
+| **Weaviate** | Vector DB with built-in modules |
+| **pgvector** | Postgres extension (reuse from al-Idrisi) |
+| **Chroma** | Lightweight vector store |
+| **LanceDB** | Embedded vector DB |
+| **txtai** | All-in-one semantic search |
+| **ColBERT / SPLADE** | Late-interaction retrieval |
+
+### Document Processing
+| Tech | Purpose |
+|---|---|
+| **Unstructured.io** | Extract text from PDFs, images, HTML |
+| **Docling (IBM)** | Document parsing, table extraction |
+| **Marker** | High-quality PDF → Markdown |
+| **Tesseract / PaddleOCR** | OCR for scanned docs |
+| **Whisper** | Audio transcription |
+| **LayoutLMv3** | Document layout understanding |
+
+### Knowledge Graph & Entity Resolution
+| Tech | Purpose |
+|---|---|
+| **Neo4j** | Graph database (reuses Nizam al-Mulk) |
+| **Memgraph** | In-memory graph, faster for real-time |
+| **Apache AGE (Postgres)** | Graph as Postgres extension |
+| **spaCy** | NER for entity extraction |
+| **GLiNER** | Zero-shot NER |
+| **Rebel / REBEL** | Relation extraction |
+| **Wikidata / OpenAlex** | Entity linking reference data |
+
+### Time-Series ML
+| Tech | Purpose |
+|---|---|
+| **PyTorch** | Deep learning |
+| **Hugging Face Transformers** | Pre-trained models |
+| **Prophet / NeuralProphet** | Time-series forecasting |
+| **Merlion (Salesforce)** | Anomaly detection for time series |
+| **Grafana ML** | Time-series anomaly |
+| **River** | Online/incremental ML |
+| **Darts** | Time-series library |
+| **Anomaly Transformer** | SOTA anomaly detection |
+
+### Evaluation & Safety
+| Tech | Purpose |
+|---|---|
+| **RAGAS** | RAG evaluation framework |
+| **DeepEval** | LLM evaluation |
+| **LangSmith** | LangChain tracing + eval |
+| **Phoenix (Arize)** | Observability + eval |
+| **TruLens** | RAG evaluation + tracing |
+| **Guardrails AI** | Output validation, PII redaction |
+| **NeMo Guardrails (NVIDIA)** | Safety rails |
+| **promptfoo** | Prompt regression testing |
+
+### Backend (Reuses upstream data lake)
+| Tech | Purpose |
+|---|---|
+| **Python (FastAPI)** | Primary LLM orchestration service |
+| **Node.js + Fastify** | API gateway, UI backend |
+| **PostgreSQL + pgvector** | Vector storage, metadata |
+| **Redis** | Caching, rate limiting, pub/sub |
+| **Apache Kafka** | Event streaming from the upstream data lake |
+| **MinIO / S3** | Document storage |
+| **Temporal** | Long-running analysis workflows |
+
+### Frontend
+| Tech | Purpose |
+|---|---|
+| **Next.js 14 + TypeScript** | Web UI |
+| **CopilotKit** | AI copilot UX components |
+| **Assistant-UI** | Chat interfaces for AI |
+| **Vercel AI SDK** | Streaming chat UIs |
+| **react-pdf / pdfkit** | PDF briefing generation |
+| **react-flow** | Visualize agent workflows |
+| **shadcn/ui + Tailwind** | Components |
+
+### MLOps & Observability
+| Tech | Purpose |
+|---|---|
+| **MLflow** | Model lifecycle, experiment tracking |
+| **Weights & Biases** | Experiment tracking, eval dashboards |
+| **Langfuse** | LLM observability, prompt versioning |
+| **Helicone** | LLM proxy + observability |
+| **BentoML** | Model serving |
+| **Ray** | Distributed compute |
+| **vLLM** | High-throughput inference |
+| **OpenLLMetry** | OpenTelemetry for LLMs |
+
+### Security & Compliance (Defense-Grade)
+| Tech | Purpose |
+|---|---|
+| **OPA (Open Policy Agent)** | Policy enforcement (reuse from Nizam al-Mulk) |
+| **Cerbos** | RBAC for AI actions |
+| **Microsoft Presidio** | PII detection + redaction |
+| **Vault** | API key + model credential storage |
+| **Llama Guard / ShieldGemma** | Input/output safety classification |
+| **promptfoo** | Red-teaming + jailbreak testing |
+
+---
+
+## 6. Real Data Sources
+
+This project is the **intelligence layer** over the upstream data lake. It consumes:
+- All [al-Idrisi](https://github.com/forhad-h/idrisi-platform) OSINT feeds (OpenSky, AISStream, NASA FIRMS, USGS, GDELT)
+- All [Ibn Majid](https://github.com/forhad-h/majid-platform) telemetry streams
+- All [Ibn al-Haytham](https://github.com/forhad-h/haytham-platform) cyber events
+- All [Nizam al-Mulk](https://github.com/forhad-h/nizam-platform) operational state
+
+Plus its own **document and intelligence sources**:
+
+### Tier 1 — Free Document / Report Sources (Plug in Day 1)
+
+| Source | URL | What It Gives |
+|---|---|---|
+| **arXiv** | https://arxiv.org | 2.4M+ open-access research papers (sanity test for technical RAG) |
+| **PubMed Central** | https://www.ncbi.nlm.nih.gov/pmc/ | Biomedical literature (healthcare/safety RAG) |
+| **SEC EDGAR** | https://www.sec.gov/edgar | 10-K, 10-Q, 8-K filings (competitive intel + fraud detection) |
+| **USPTO Patents** | https://www.uspto.gov/patents | Patent grants (competitive intel) |
+| **CourtListener / RECAP** | https://www.courtlistener.com | Federal court documents (legal/compliance) |
+| **US GAO Reports** | https://www.gao.gov | Government accountability reports |
+| **CRS Reports** | https://www.congress.gov/CRS | Congressional Research Service reports |
+| **GovInfo** | https://www.govinfo.gov | US government publications |
+| **CISA Advisories** | https://www.cisa.gov/news-events/cybersecurity-advisories | Cyber threat reports |
+| **MITRE ATT&CK** | https://attack.mitre.org | Adversary technique descriptions |
+| **NVD / CVE** | https://nvd.nist.gov | Vulnerability descriptions |
+| **Hugging Face Datasets** | https://huggingface.co/datasets | Pre-built RAG/QA datasets for eval |
+| **Wikipedia dumps** | https://dumps.wikimedia.org | Universal entity / context corpus |
+| **OpenWebText / RedPajama** | Public datasets | Pre-training-scale corpora |
+| **Common Crawl** | https://commoncrawl.org | Web-scale corpus |
+
+### Tier 2 — Free Real-Time Intelligence Feeds
+
+| Source | URL | What It Gives |
+|---|---|---|
+| **GDELT** | https://www.gdeltproject.org | News events with entities, themes, tone (reuses from al-Idrisi) |
+| **ACLED** | https://acleddata.com | Armed conflict events |
+| **ReliefWeb** | https://reliefweb.int | Humanitarian reports |
+| **WHO Disease Outbreak News** | https://www.who.int/emergencies/diseases | Health emergencies |
+| **AlienVault OTX** | https://otx.alienvault.com | Open threat intel pulses |
+| **AbuseIPDB** | https://www.abuseipdb.com | IP reputation |
+| **URLhaus** | https://urlhaus.abuse.ch | Malicious URL feed |
+| **ThreatFox** | https://threatfox.abuse.ch | IOC feed |
+| **MalwareBazaar** | https://bazaar.abuse.ch | Malware sample metadata |
+| **Have I Been Pwned** | https://haveibeenpwned.com | Breach data (free API) |
+| **MISP Feed** | https://www.misp-project.org | Open threat intel sharing format |
+| **RSS aggregator** (configurable) | https://github.com/RSS-Bridge/rss-bridge | Pull from any RSS source |
+
+### Tier 3 — Pre-Built Evaluation Datasets (For Testing)
+
+| Source | URL | What It Gives |
+|---|---|---|
+| **MMLU** | https://github.com/hendrycks/test | 14K multi-choice Q across 57 subjects (LLM eval) |
+| **TruthfulQA** | https://github.com/sylinrl/truthfulqa | LLM truthfulness benchmark |
+| **HotpotQA** | https://hotpotqa.github.io | Multi-hop QA benchmark |
+| **Natural Questions** | https://ai.google.com/research/NaturalQuestions | Open-domain QA |
+| **BEIR** | https://github.com/beir-cellar/beir | 18 retrieval benchmarks |
+| **RAGAS WikiEval** | Built-in | RAG evaluation |
+| **MTEB** | https://github.com/embeddings-benchmark/mteb | Massive text embedding benchmark |
+| **NotebookLlama** | https://github.com/run-llama/llama_index | Open-source NotebookLM-style |
+| **FlashRAG** | https://github.com/RUC-NLPIR/FlashRAG | RAG library + benchmarks |
+
+### Tier 4 — Sample Documents for Demo (Drop in `samples/`)
+- Real public PDF reports (CRS, GAO, RAND, CSIS)
+- Public CISA advisories
+- Public 10-K filings
+- Public arXiv papers on a chosen topic (e.g., contested-strait geopolitics)
+- Public Wikipedia articles for grounding
+
+---
+
+## 7. Architecture Overview
+
+```
+┌──────────────────────────────────────────────────────────┐
+│ User Interfaces                                          │
+│   - Conversational analyst chat (Claude/GPT-like)        │
+│   - Auto-briefing dashboard (scheduled PDF reports)     │
+│   - Knowledge graph explorer (Neo4j Bloom-like)         │
+│   - Entity dossier pages (unified view of one entity)   │
+│   - Threat prediction dashboards                       │
+└────────────────────────┬─────────────────────────────────┘
+                         │
+┌────────────────────────▼─────────────────────────────────┐
+│ AI Orchestration Layer                                   │
+│   - LangGraph / CrewAI (multi-agent workflows)           │
+│   - MCP tool server (PostGIS queries, geofence eval,    │
+│      cyber event search, briefing gen, etc.)            │
+│   - Conversation memory (per-user, per-tenant)          │
+│   - Streaming responses (SSE / WebSocket)               │
+└────────────────────────┬─────────────────────────────────┘
+                         │
+┌────────────────────────▼─────────────────────────────────┐
+│ Retrieval & Reasoning Layer                              │
+│   - Hybrid retrieval (vector + BM25 + graph)             │
+│   - Re-ranking (Cohere Rerank, ColBERT, FlashRank)      │
+│   - Query understanding (NL → structured query)         │
+│   - Tool selection (which APIs to call)                  │
+│   - Verification layer (cite your sources)               │
+└────────────────────────┬─────────────────────────────────┘
+                         │
+┌────────────────────────▼─────────────────────────────────┐
+│ Knowledge Layer                                          │
+│   - Vector DB (Qdrant / pgvector)                        │
+│   - Knowledge graph (Neo4j — from Nizam al-Mulk)                  │
+│   - Document store (MinIO / S3)                          │
+│   - Time-series ML models (anomaly, forecast)            │
+│   - Entity registry (Wikidata-linked canonical IDs)     │
+└────────────────────────┬─────────────────────────────────┘
+                         │
+┌────────────────────────▼─────────────────────────────────┐
+│ Data Sources (from upstream projects)                    │
+│   - OSINT streams (al-Idrisi)                                │
+│   - Telemetry (Ibn Majid)                                   │
+│   - Cyber events (Ibn al-Haytham)                               │
+│   - Operational state (Nizam al-Mulk)                            │
+│   - Document corpus (this project)                       │
+└──────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 8. Database Schema (Key Tables)
+
+```sql
+-- Documents (the knowledge corpus)
+CREATE TABLE documents (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  source TEXT NOT NULL,                  -- 'sec-edgar', 'cisa', 'arxiv', 'user-upload'
+  external_id TEXT,
+  title TEXT,
+  url TEXT,
+  mime_type TEXT,
+  content_hash TEXT NOT NULL,
+  body TEXT,                             -- extracted text
+  metadata JSONB DEFAULT '{}',
+  classification TEXT DEFAULT 'UNCLASS',
+  ingested_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE(source, external_id)
+);
+
+-- Document chunks (for embedding + retrieval)
+CREATE TABLE document_chunks (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  document_id UUID REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  token_count INTEGER,
+  embedding VECTOR(1024),                -- nomic-embed-text / bge-large / OpenAI
+  metadata JSONB DEFAULT '{}'
+);
+CREATE INDEX document_chunks_embedding_hnsw ON document_chunks USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX document_chunks_doc ON document_chunks (document_id, chunk_index);
+
+-- Entities (resolved canonical entities)
+CREATE TABLE entities (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  canonical_name TEXT NOT NULL,
+  entity_type TEXT NOT NULL,             -- 'person', 'organization', 'vessel', 'aircraft', 'location', 'event'
+  wikidata_id TEXT,                      -- Q-number if linked
+  aliases TEXT[],
+  metadata JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX entities_type_name ON entities (entity_type, canonical_name);
+CREATE INDEX entities_wikidata ON entities (wikidata_id);
+
+-- Entity mentions (raw occurrences)
+CREATE TABLE entity_mentions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_id UUID REFERENCES entities(id) ON DELETE CASCADE,
+  document_id UUID REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_id UUID REFERENCES document_chunks(id) ON DELETE CASCADE,
+  mention_text TEXT NOT NULL,
+  start_offset INTEGER,
+  end_offset INTEGER,
+  confidence REAL,
+  extraction_method TEXT                 -- 'spacy', 'gliner', 'llm', 'regex'
+);
+CREATE INDEX entity_mentions_entity ON entity_mentions (entity_id);
+CREATE INDEX entity_mentions_doc ON entity_mentions (document_id);
+
+-- Conversations (chat history)
+CREATE TABLE conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL,
+  title TEXT,
+  classification TEXT DEFAULT 'UNCLASS',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,                    -- 'user', 'assistant', 'system', 'tool'
+  content TEXT NOT NULL,
+  tool_calls JSONB,
+  citations JSONB,                       -- [{chunk_id, source, score}]
+  classification TEXT,
+  token_usage JSONB,                     -- {input, output, cost}
+  latency_ms INTEGER,
+  model_id TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+SELECT create_hypertable('messages', 'created_at');
+CREATE INDEX messages_conversation ON messages (conversation_id, created_at);
+
+-- Generated briefings
+CREATE TABLE briefings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  classification TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  format TEXT NOT NULL,                  -- 'pdf', 'markdown', 'html'
+  file_path TEXT,                        -- MinIO/S3 key
+  generated_by_model TEXT,
+  sources JSONB,                         -- document IDs cited
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  generated_by UUID
+);
+
+-- Anomaly predictions (time-series ML outputs)
+CREATE TABLE anomaly_predictions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_type TEXT NOT NULL,             -- 'vessel', 'aircraft', 'network_flow'
+  entity_id UUID,
+  predicted_at TIMESTAMPTZ NOT NULL,
+  target_window_start TIMESTAMPTZ NOT NULL,
+  target_window_end TIMESTAMPTZ NOT NULL,
+  anomaly_score REAL NOT NULL,           -- 0.0 to 1.0
+  model_id TEXT NOT NULL,
+  features JSONB,
+  explanation TEXT,                      -- LLM-generated natural-language explanation
+  acknowledged_at TIMESTAMPTZ,
+  acknowledged_by UUID
+);
+SELECT create_hypertable('anomaly_predictions', 'predicted_at');
+CREATE INDEX anomaly_predictions_window ON anomaly_predictions (target_window_start, target_window_end);
+CREATE INDEX anomaly_predictions_score ON anomaly_predictions (anomaly_score DESC, predicted_at DESC);
+
+-- Eval runs (track AI quality over time)
+CREATE TABLE eval_runs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  suite_name TEXT NOT NULL,              -- 'rag-qa-v1', 'anomaly-precision-v1'
+  model_id TEXT NOT NULL,
+  prompt_version TEXT,
+  config JSONB,
+  started_at TIMESTAMPTZ DEFAULT NOW(),
+  finished_at TIMESTAMPTZ,
+  total_examples INTEGER,
+  metrics JSONB,                         -- {accuracy, faithfulness, context_precision, ...}
+  results_url TEXT                       -- S3 path to detailed results
+);
+
+-- Tool call audit (AI actions — defense critical)
+CREATE TABLE ai_tool_audit (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID REFERENCES conversations(id),
+  message_id UUID REFERENCES messages(id),
+  user_id UUID NOT NULL,
+  tool_name TEXT NOT NULL,               -- 'query_postgis', 'generate_briefing', 'export_data'
+  arguments JSONB NOT NULL,
+  result_summary TEXT,
+  classification TEXT,
+  approved BOOLEAN DEFAULT true,         -- false if policy denied
+  denial_reason TEXT,
+  prev_hash TEXT,
+  hash TEXT NOT NULL,
+  ts TIMESTAMPTZ DEFAULT NOW()
+);
+SELECT create_hypertable('ai_tool_audit', 'ts');
+```
+
+---
+
+## 9. Implementation Roadmap (12-Week MVP, after the upstream data lake is operational)
+
+### Phase 1 — Document Ingestion + RAG Foundation (Weeks 1-3)
+**Goal**: Ask questions about a corpus of documents and get cited answers
+
+- [ ] Document ingestion pipeline (Unstructured.io + Docling)
+- [ ] Chunking strategy (semantic, recursive, parent-document)
+- [ ] Embedding generation (nomic-embed-text, bge-large, or OpenAI)
+- [ ] Vector store (Qdrant or pgvector — reuse from al-Idrisi)
+- [ ] Hybrid retrieval (vector + BM25 via Elasticsearch or pg_fulltext)
+- [ ] Re-ranking (Cohere Rerank 3 or bge-reranker)
+- [ ] Citation tracking (which chunks supported the answer)
+- [ ] Conversational chat UI (Vercel AI SDK + Assistant-UI)
+- [ ] Eval harness (RAGAS against held-out Q&A set)
+
+**Deliverable**: Upload 50 PDFs → ask "What is the policy on X?" → get answer with clickable citations.
+
+### Phase 2 — NL-to-Query + Upstream Integration (Weeks 4-6)
+**Goal**: Natural language → structured queries on the data lake
+
+- [ ] Function-calling / tool-use with Claude/GPT-4
+- [ ] Tools: `query_postgis` (spatial), `query_timescale` (telemetry), `search_neo4j` (graph), `search_documents` (RAG)
+- [ ] NL query understanding (intent classification + entity extraction)
+- [ ] Multi-tool planning (LangGraph state machine)
+- [ ] Streaming responses with tool-call visibility
+- [ ] Query verification (did the tool call return what the user asked?)
+- [ ] Per-tenant conversation memory (Postgres + Redis)
+
+**Deliverable**: "Ships that went dark near a contested strait in the last 6 hours" → live query against the al-Idrisi data lake, answered in natural language.
+
+### Phase 3 — Knowledge Graph + Entity Resolution (Weeks 5-7)
+**Goal**: Link the same entity across documents, news, and OSINT feeds
+
+- [ ] Entity extraction (spaCy + GLiNER for zero-shot)
+- [ ] Entity resolution (Wikidata linking, fuzzy matching)
+- [ ] Neo4j graph population (Person, Org, Vessel, Aircraft, Location, Event)
+- [ ] Relationship extraction (REBEL or LLM-based)
+- [ ] Entity dossier pages (unified view: who/what is this entity?)
+- [ ] Graph-based retrieval (find related entities)
+- [ ] Graph visualization (Neo4j Bloom or custom D3)
+
+**Deliverable**: Type "MV Shandong" → see vessel, owner, recent news, sanctions status, AIS history, related events — all linked.
+
+### Phase 4 — Automated Briefing Generation (Weeks 7-9)
+**Goal**: AI generates a polished PDF intelligence briefing
+
+- [ ] Briefing template engine (Jinja2 + React-PDF / WeasyPrint)
+- [ ] Multi-section structure (Situation, Background, Assessment, Recommendations)
+- [ ] Map embedding (deck.gl → static image via headless browser)
+- [ ] Chart embedding (matplotlib / Recharts → image)
+- [ ] Source citation (every claim links back to document chunk)
+- [ ] Scheduled briefings (cron via Temporal — "Daily contested-strait brief at 0600Z")
+- [ ] Ad-hoc briefing ("Brief me on X for the next 30 days")
+- [ ] Classification header / footer
+- [ ] Watermarking + tamper-evident PDF signing
+
+**Deliverable**: One-click "Generate daily contested-strait brief" → 12-page PDF with maps, charts, citations.
+
+### Phase 5 — Anomaly Detection + Prediction (Weeks 8-10)
+**Goal**: ML flags threats before rules-based systems do
+
+- [ ] Time-series feature pipeline (extract features from telemetry)
+- [ ] Anomaly detection model (Anomaly Transformer, Merlion, or Isolation Forest)
+- [ ] Forecasting (Prophet / NeuralProphet for entity trajectories)
+- [ ] LLM-generated explanations ("This vessel's behavior is anomalous because...")
+- [ ] Backtesting harness (run on historical data, measure precision/recall)
+- [ ] Real-time prediction pipeline (Kafka consumer → model → alert)
+- [ ] Feedback loop (analyst marks prediction as true/false → retrain)
+
+**Deliverable**: "Vessel X likely to enter restricted waters in next 6h" with confidence score and explanation.
+
+### Phase 6 — Multi-Agent Workflows (Weeks 9-11)
+**Goal**: Coordinated team of AI agents tackles complex analysis
+
+- [ ] LangGraph state machine for multi-step research
+- [ ] Agent roles: Researcher, Analyst, Critic, Editor, Brief Writer
+- [ ] Plan-and-execute pattern (agent plans, executes, reflects)
+- [ ] Tool sharing and result passing
+- [ ] Human-in-the-loop checkpoints
+- [ ] Streaming progress UI (show what each agent is doing)
+
+**Deliverable**: "Analyze this situation and recommend a COA" → 4 agents collaborate → analyst reviews, edits, finalizes.
+
+### Phase 7 — Defense Polish + Production (Weeks 11-12)
+**Goal**: Production-grade, defense-deployable
+
+- [ ] On-premises LLM support (vLLM serving Llama 3.3 70B)
+- [ ] Air-gap mode (no external API calls)
+- [ ] Llama Guard / ShieldGemma input-output filtering
+- [ ] Presidio PII redaction on inputs and outputs
+- [ ] Hash-chained audit log for every AI action (reuses Nizam al-Mulk pattern)
+- [ ] OPA policy enforcement (which tools can which users invoke)
+- [ ] RAGAS / DeepEval regression suite in CI
+- [ ] Red-team harness (promptfoo jailbreak tests)
+- [ ] OpenLLMetry observability
+- [ ] Load test (1K concurrent analyst conversations)
+- [ ] Documentation, ADRs, deploy guide
+
+---
+
+## 10. Portfolio Talking Points
+
+- **End-to-end system design**: "LLM orchestration, RAG, knowledge graph, time-series ML, all on top of the upstream data lake"
+- **Multi-model strategy**: "Pluggable LLM layer — Claude for cloud, Llama 3.3 70B for classified, GPT-4o for tool use. Automatic fallback, cost tracking, A/B testing"
+- **Citations matter**: "Every claim links to source document chunk with confidence score. No hallucinated facts in briefings"
+- **Real eval, not vibes**: "RAGAS suite runs in CI. Faithfulness, context precision, recall tracked over time. Regression caught last month"
+- **Defense patterns**: "On-premises deployment, hash-chained audit of every AI action, OPA policy enforcement, PII redaction, input/output guardrails"
+- **Hybrid retrieval**: "Vector + BM25 + graph + re-ranking. Vector alone is naive; this is how production RAG actually works"
+- **Agentic workflows**: "Multi-agent coordination with human-in-the-loop checkpoints. The AI plans, the human approves"
+- **Time-series ML**: "Anomaly detection model flags threats 6 hours before rules-based systems. Backtested at 0.82 precision"
+- **Cost engineering**: "Token usage tracked per conversation. Caching of common queries. Sub-$0.50 average cost per briefing"
+- **Red-teamed**: "Tested against 200+ jailbreak attempts. Guardrails catch prompt injection. Documented in red-team report"
+
+---
+
+## 11. Resume Bullet (Drop-In)
+
+> **AI-Augmented Intelligence Analysis Platform ("Ibn Sina")**
+> LLM-native decision-support platform over a 4-project data lake (OSINT, telemetry, cyber, operational). Built RAG with hybrid retrieval (vector + BM25 + graph) and re-ranking; multi-agent LangGraph workflows for complex research; automated PDF intelligence briefing generation with source citations; time-series anomaly detection model (precision 0.82 on backtest). Pluggable LLM layer (Claude / GPT-4o / Llama 3.3 70B for classified). RAGAS eval suite in CI; red-teamed with promptfoo. Dual-use: defense intelligence analysis (Palantir AIP pattern) + commercial threat intel / supply chain risk.
+
+---
+
+## 12. Differentiating Capabilities
+
+The combination of skills demonstrated in this project is uncommon in production settings:
+
+1. **LLM orchestration** (LangGraph, multi-agent, MCP) — high-demand 2024–2026 capability
+2. **Production-grade RAG** (hybrid retrieval, re-ranking, citations, eval) — beyond typical demo quality
+3. **Knowledge graphs + entity resolution** — typically academic, rarely productionized
+4. **Time-series ML** — distinct paradigm from LLMs, valuable to demonstrate alongside them
+5. **Real-time data integration** — from the upstream intelligence data lake
+6. **Defense patterns** (audit, classification handling, air-gap, OPA policy enforcement) — rare combination
+7. **Eval engineering** (RAGAS, regression testing, red-teaming) — separates demos from production systems
+
+---
+
+## 13. Open-Source Inspirations
+
+- **LangChain / LangGraph** — https://github.com/langchain-ai/langgraph
+- **LlamaIndex** — https://github.com/run-llama/llama_index
+- **txtai** — https://github.com/neuml/txtai
+- **Qdrant** — https://github.com/qdrant/qdrant
+- **Memgraph** — https://github.com/memgraph/memgraph
+- **Apache AGE** — https://github.com/apache/age
+- **Haystack (deepset)** — https://github.com/deepset-ai/haystack
+- **RAGAS** — https://github.com/explodinggradients/ragas
+- **Phoenix (Arize)** — https://github.com/Arize-ai/phoenix
+- **promptfoo** — https://github.com/promptfoo/promptfoo
+- **NotebookLlama** — https://github.com/run-llama/notebookllama
+- **Open Notebook** — https://github.com/lfnovo/open-notebook
+- **Anything-LLM** — https://github.com/Mintplex-Labs/anything-llm
+- **PrivateGPT** — https://github.com/zylon-ai/private-gpt
+- **Quivr** — https://github.com/QuivrHQ/quivr
+- **Verba (Weaviate)** — https://github.com/weaviate/verba
+
+---
+
+## 14. Implementation Considerations
+
+- **Depends on the upstream data lake** — the four sibling projects provide storage, ingestion, RBAC, and audit log patterns
+- **Highest technical complexity in the portfolio** — touches every layer
+- **Most expensive to run** (LLM costs)
+- **Hardest to evaluate correctly** (requires mature eval framework)
+- **Most distinctive capability** — LLM-native reasoning over a live intelligence data lake
+
+---
+
+## 15. Realistic LLM Cost Estimates (For Planning)
+
+| Use Case | Per-Call Cost | Daily Volume | Monthly Cost |
+|---|---|---|---|
+| Single Q&A (RAG) | $0.01-$0.05 | 1,000 | $300-$1,500 |
+| Briefing generation | $0.50-$2.00 | 50 | $750-$3,000 |
+| Anomaly explanation | $0.05-$0.20 | 500 | $750-$3,000 |
+| Multi-agent research | $0.50-$5.00 | 100 | $1,500-$15,000 |
+| **Total** | | | **$3K-$22K/mo** |
+
+For classified/portable deployment, run Llama 3.3 70B on 2x A100 → ~$3/hour hosting → break-even at ~10K queries/day vs. cloud LLMs.
+
+---
+
+*Ibn Sina is the highest-complexity project in the portfolio. Implementation assumes al-Idrisi, Ibn Majid, Ibn al-Haytham, and Nizam al-Mulk are deployed, stable, and feeding operational state into the data lake.*
