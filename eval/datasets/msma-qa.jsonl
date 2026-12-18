@@ -1,0 +1,24 @@
+{"id": "vessel-dark", "question": "How long can a vessel go without AIS before it counts as a dark vessel?", "documents": ["msma-vessel-reporting-policy.md"], "facts": ["6 hours"]}
+{"id": "vessel-spoof", "question": "What position jump flags a vessel as a possible spoofing case?", "documents": ["msma-vessel-reporting-policy.md"], "facts": ["20 nautical miles"]}
+{"id": "vessel-interval", "question": "How often must a vessel under way transmit its AIS position?", "documents": ["msma-vessel-reporting-policy.md"], "facts": ["10 seconds"]}
+{"id": "vessel-exempt", "question": "Which fishing vessels are exempt from the AIS reporting requirement?", "documents": ["msma-vessel-reporting-policy.md"], "facts": ["15 metres"]}
+{"id": "vessel-fine", "question": "What is the fine for a first AIS reporting offence?", "documents": ["msma-vessel-reporting-policy.md"], "facts": ["25,000"]}
+{"id": "cyber-sev1", "question": "Who must be alerted within 30 minutes of a Severity 1 incident?", "documents": ["msma-cyber-incident-response-plan.md"], "facts": ["Duty Security Officer"]}
+{"id": "cyber-sev2", "question": "When must the National Maritime CERT be notified of a Severity 2 incident?", "documents": ["msma-cyber-incident-response-plan.md"], "facts": ["24 hours"]}
+{"id": "cyber-backup", "question": "How long are backups of the vessel-traffic systems kept?", "documents": ["msma-cyber-incident-response-plan.md"], "facts": ["35 days"]}
+{"id": "cyber-aar", "question": "When is the after-action review due after an incident is closed?", "documents": ["msma-cyber-incident-response-plan.md"], "facts": ["10 working days"]}
+{"id": "info-vhf", "question": "How long are VHF radio recordings kept?", "documents": ["msma-information-handling-handbook.md"], "facts": ["90 days"]}
+{"id": "info-incidents", "question": "What is the retention period for incident records?", "documents": ["msma-information-handling-handbook.md"], "facts": ["7 years"]}
+{"id": "info-levels", "question": "What are the three classification levels?", "documents": ["msma-information-handling-handbook.md"], "facts": ["RESTRICTED"]}
+{"id": "threat-gnss", "question": "How many GNSS spoofing incidents were recorded in 2025?", "documents": ["msma-annual-threat-assessment-2026.md"], "facts": ["142"]}
+{"id": "threat-drones", "question": "How many drone incursions were there compared with the year before?", "documents": ["msma-annual-threat-assessment-2026.md"], "facts": ["23"]}
+{"id": "threat-phishing", "question": "What share of Severity 3 incidents were phishing?", "documents": ["msma-annual-threat-assessment-2026.md"], "facts": ["54"]}
+{"id": "travel-perdiem", "question": "What is the domestic per diem?", "documents": ["msma-travel-and-procurement-rules.html"], "facts": ["185"]}
+{"id": "travel-tender", "question": "Above what value does a purchase need an open tender?", "documents": ["msma-travel-and-procurement-rules.html"], "facts": ["50,000"]}
+{"id": "travel-claims", "question": "How soon must expense claims be submitted?", "documents": ["msma-travel-and-procurement-rules.html"], "facts": ["30 days"]}
+{"id": "port-temporary", "question": "What is the longest a temporary pass can be valid?", "documents": ["msma-port-access-procedures.pdf"], "facts": ["14 days"]}
+{"id": "port-escort", "question": "How many visitors can one escort accompany?", "documents": ["msma-port-access-procedures.pdf"], "facts": ["4 visitors"]}
+{"id": "port-lost", "question": "When must a lost pass be reported?", "documents": ["msma-port-access-procedures.pdf"], "facts": ["2 hours"]}
+{"id": "port-delivery", "question": "How far ahead must deliveries be booked?", "documents": ["msma-port-access-procedures.pdf"], "facts": ["24 hours"]}
+{"id": "none-weather", "question": "What will the weather be in Lisbon tomorrow?", "answerable": false}
+{"id": "none-salary", "question": "What is the Director General's annual salary?", "answerable": false}

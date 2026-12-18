@@ -1,0 +1,43 @@
+# Common tasks. `make help` lists them.
+VENV ?= .venv
+PY := $(VENV)/bin/python
+API := services/api
+
+.PHONY: help up down logs demo reindex dev install lint test test-pg eval
+
+help:
+	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
+
+up: ## Start Postgres + API (http://localhost:8000)
+	docker compose up --build -d
+
+down: ## Stop the stack
+	docker compose down
+
+logs: ## Follow API logs
+	docker compose logs -f api
+
+demo: ## Load the sample documents into the running stack
+	docker compose exec api ibn-sina ingest samples
+
+reindex: ## Re-embed all chunks after changing the embedding model
+	docker compose exec api ibn-sina reindex
+
+install: ## Create a local virtualenv with the API and dev tools
+	python3 -m venv $(VENV)
+	$(PY) -m pip install -e "$(API)[dev]"
+
+dev: ## Run the API locally with an in-memory store (no database needed)
+	IBN_SINA_STORE=memory $(VENV)/bin/ibn-sina serve --reload
+
+lint: ## Ruff
+	cd $(API) && ../../$(VENV)/bin/ruff check src tests
+
+test: ## Unit and API tests (Postgres tests skip unless IBN_SINA_TEST_DATABASE_URL is set)
+	cd $(API) && ../../$(PY) -m pytest -q
+
+test-pg: ## Include Postgres integration tests against the compose database
+	cd $(API) && IBN_SINA_TEST_DATABASE_URL=postgresql://ibnsina:ibnsina@localhost:5432/ibnsina ../../$(PY) -m pytest -q
+
+eval: ## Score the pipeline on eval/datasets/msma-qa.jsonl
+	$(VENV)/bin/ibn-sina eval --output eval/report.json

@@ -1,0 +1,94 @@
+from types import SimpleNamespace as NS
+
+import httpx
+
+from ibn_sina.llm.anthropic_llm import AnthropicLLM, to_generation
+from ibn_sina.llm.extractive import NOT_FOUND, ExtractiveLLM
+from ibn_sina.llm.ollama import OllamaLLM
+from ibn_sina.models import ChatTurn, Chunk, ScoredChunk
+from ibn_sina.rag.citations import resolve
+
+
+def _passages(*texts: str) -> list[ScoredChunk]:
+    return [ScoredChunk(Chunk(f"c{i}", f"d{i}", i, t, 10, {"page": i + 1}), f"Doc {i}", 1.0 / (i + 1))
+            for i, t in enumerate(texts)]
+
+
+def test_resolve_keeps_valid_markers_and_drops_invalid_ones():
+    p = _passages("alpha text", "beta text")
+    text, cites = resolve("Alpha [1]. Beta [2, 7]. Ghost [9] .", p)
+    assert text == "Alpha [1]. Beta [2]. Ghost."
+    assert [c.marker for c in cites] == [1, 2]
+    assert cites[1].document_title == "Doc 1" and cites[1].page == 2
+
+
+def test_extractive_answers_with_citation_and_abstains():
+    p = _passages("The per diem for domestic travel is 185 credits. Hotels need invoices.",
+                  "Escorts may accompany at most 4 visitors.")
+    llm = ExtractiveLLM()
+    gen = llm.answer("What is the domestic per diem?", p, [])
+    assert "185 credits" in gen.text and "[1]" in gen.text
+    assert llm.answer("Who won the football final?", p, []).text == NOT_FOUND
+
+
+def test_anthropic_messages_use_document_blocks_with_citations():
+    llm = AnthropicLLM(client=object())
+    msgs = llm.build_messages("Q?", _passages("one", "two"), [ChatTurn("user", "hi"), ChatTurn("assistant", "yo")])
+    assert [m["role"] for m in msgs] == ["user", "assistant", "user"]
+    docs = msgs[-1]["content"]
+    assert docs[0]["type"] == "document" and docs[0]["citations"] == {"enabled": True}
+    assert docs[-1] == {"type": "text", "text": "Q?"}
+
+
+def test_anthropic_citations_become_markers():
+    message = NS(
+        model="claude-opus-5-5", stop_reason="end_turn", usage=NS(input_tokens=10, output_tokens=5),
+        content=[
+            NS(type="thinking", thinking=""),
+            NS(type="text", text="The fine is 25,000 credits", citations=[NS(document_index=1), NS(document_index=1)]),
+            NS(type="text", text=".", citations=None),
+        ],
+    )
+    gen = to_generation(message, "anthropic:x")
+    assert gen.text == "The fine is 25,000 credits[2]."
+    assert gen.model_id == "anthropic:claude-opus-5-5" and gen.usage["output_tokens"] == 5
+
+
+def test_anthropic_refusal_is_flagged():
+    gen = to_generation(NS(model="m", stop_reason="refusal", usage=None, content=[]), "anthropic:m")
+    assert gen.refused
+
+
+def test_anthropic_stream_call_uses_fallbacks():
+    seen = {}
+    final = NS(model="m", stop_reason="end_turn", usage=None, content=[NS(type="text", text="ok", citations=None)])
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_final_message(self):
+            return final
+
+    def stream(**kwargs):
+        seen.update(kwargs)
+        return Stream()
+
+    client = NS(beta=NS(messages=NS(stream=stream)))
+    gen = AnthropicLLM(client=client).answer("Q?", _passages("one"), [])
+    assert gen.text == "ok"
+    assert seen["fallbacks"] == "default" and seen["output_config"] == {"effort": "medium"}
+
+
+def test_ollama_chat_request():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = request.read().decode()
+        assert '"stream":false' in body.replace(" ", "")
+        return httpx.Response(200, json={"message": {"content": " Answer [1] "}, "eval_count": 3})
+
+    client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handler))
+    gen = OllamaLLM("http://ollama", "llama3.2", client=client).answer("Q?", _passages("one"), [])
+    assert gen.text == "Answer [1]" and gen.model_id == "ollama:llama3.2"

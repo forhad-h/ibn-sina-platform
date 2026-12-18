@@ -1,0 +1,58 @@
+"""The question-answering pipeline: retrieve -> generate -> resolve citations -> persist."""
+
+from __future__ import annotations
+
+import time
+
+from ibn_sina.llm import LLM
+from ibn_sina.models import Answer, ChatTurn
+from ibn_sina.rag.citations import resolve
+from ibn_sina.retrieval import HybridRetriever
+from ibn_sina.store.base import Store
+
+
+class ConversationNotFound(KeyError):
+    pass
+
+
+class RagPipeline:
+    def __init__(self, store: Store, retriever: HybridRetriever, llm: LLM, top_k: int = 6,
+                 history_turns: int = 6) -> None:
+        self.store, self.retriever, self.llm = store, retriever, llm
+        self.top_k, self.history_turns = top_k, history_turns
+
+    def ask(self, question: str, conversation_id: str | None = None, top_k: int | None = None,
+            persist: bool = True) -> Answer:
+        question = question.strip()
+        if not question:
+            raise ValueError("question is empty")
+        started = time.perf_counter()
+
+        history: list[ChatTurn] = []
+        if persist:
+            if conversation_id is None:
+                conversation_id = self.store.create_conversation(title=question[:120])
+            elif not self.store.conversation_exists(conversation_id):
+                raise ConversationNotFound(conversation_id)
+            previous = self.store.get_messages(conversation_id)
+            history = [ChatTurn(m.role, m.content) for m in previous if m.role in ("user", "assistant")]
+            history = history[-2 * self.history_turns :]
+            if history and history[0].role != "user":
+                history = history[1:]
+
+        passages = self.retriever.retrieve(question, top_k or self.top_k)
+        generation = self.llm.answer(question, passages, history)
+        text, citations = resolve(generation.text, passages)
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        answer = Answer(
+            text=text, citations=citations, passages=passages, model_id=generation.model_id,
+            grounded=bool(citations) and not generation.refused, latency_ms=latency_ms,
+            token_usage=generation.usage, conversation_id=conversation_id,
+        )
+        if persist and conversation_id:
+            self.store.add_message(conversation_id, "user", question)
+            answer.message_id = self.store.add_message(
+                conversation_id, "assistant", text, citations=[c.as_dict() for c in citations],
+                model_id=generation.model_id, latency_ms=latency_ms, token_usage=generation.usage,
+            )
+        return answer
