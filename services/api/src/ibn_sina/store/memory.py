@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import threading
 from collections import Counter
@@ -10,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from ibn_sina.models import Chunk, Document, new_id
+from ibn_sina.models import BriefingRecord, Chunk, Document, ScheduleRecord, new_id
 from ibn_sina.store.base import ANONYMOUS_USER, EmbeddingMismatch, Hit, StoredMessage
 from ibn_sina.text import terms
 
@@ -23,6 +24,8 @@ class MemoryStore:
         self._conversations: dict[str, dict[str, Any]] = {}
         self._messages: dict[str, list[StoredMessage]] = {}
         self._eval_runs: list[dict[str, Any]] = []
+        self._briefings: dict[str, BriefingRecord] = {}
+        self._schedules: dict[str, ScheduleRecord] = {}
         self._lock = threading.RLock()
         self._embedder: tuple[str, int] | None = None
         self.k1, self.b = k1, b
@@ -75,9 +78,12 @@ class MemoryStore:
         )
 
     # Retrieval -------------------------------------------------------------
-    def vector_search(self, embedding: list[float], limit: int) -> list[Hit]:
+    def vector_search(self, embedding: list[float], limit: int,
+                      document_ids: list[str] | None = None) -> list[Hit]:
+        allowed = set(document_ids) if document_ids is not None else None
         with self._lock:
-            chunks = [c for c in self._chunks.values() if c.embedding is not None]
+            chunks = [c for c in self._chunks.values() if c.embedding is not None
+                      and (allowed is None or c.document_id in allowed)]
             if not chunks:
                 return []
             mat = np.asarray([c.embedding for c in chunks], dtype=np.float32)
@@ -87,8 +93,9 @@ class MemoryStore:
             order = np.argsort(-sims)[:limit]
             return [Hit(chunks[i], self._docs[chunks[i].document_id].title, float(sims[i])) for i in order]
 
-    def lexical_search(self, query: str, limit: int) -> list[Hit]:
+    def lexical_search(self, query: str, limit: int, document_ids: list[str] | None = None) -> list[Hit]:
         q_terms = set(terms(query))
+        allowed = set(document_ids) if document_ids is not None else None
         with self._lock:
             n = len(self._chunks)
             if not n or not q_terms:
@@ -101,6 +108,8 @@ class MemoryStore:
                         df[t] += 1
             scored: list[tuple[float, str]] = []
             for cid, tf in self._terms.items():
+                if allowed is not None and self._chunks[cid].document_id not in allowed:
+                    continue
                 length = sum(tf.values())
                 score = 0.0
                 for t in q_terms:
@@ -156,6 +165,73 @@ class MemoryStore:
     def set_embeddings(self, pairs: list[tuple[str, list[float]]]) -> None:
         for cid, emb in pairs:
             self._chunks[cid].embedding = emb
+
+    # Briefings ---------------------------------------------------------------
+    def add_briefing(self, record: BriefingRecord) -> BriefingRecord:
+        with self._lock:
+            self._briefings[record.id] = copy.deepcopy(record)
+        return record
+
+    def get_briefing(self, briefing_id: str) -> BriefingRecord | None:
+        b = self._briefings.get(briefing_id)
+        return copy.deepcopy(b) if b else None
+
+    def list_briefings(self, limit: int = 100) -> list[BriefingRecord]:
+        items = sorted(self._briefings.values(), key=lambda b: b.created_at, reverse=True)[:limit]
+        return [copy.deepcopy(b) for b in items]
+
+    def find_briefing_by_sha256(self, sha256: str) -> BriefingRecord | None:
+        for b in self._briefings.values():
+            if b.sha256 == sha256:
+                return copy.deepcopy(b)
+        return None
+
+    def delete_briefing(self, briefing_id: str) -> bool:
+        with self._lock:
+            return self._briefings.pop(briefing_id, None) is not None
+
+    def add_schedule(self, record: ScheduleRecord) -> ScheduleRecord:
+        with self._lock:
+            self._schedules[record.id] = copy.deepcopy(record)
+        return record
+
+    def get_schedule(self, schedule_id: str) -> ScheduleRecord | None:
+        s = self._schedules.get(schedule_id)
+        return copy.deepcopy(s) if s else None
+
+    def list_schedules(self) -> list[ScheduleRecord]:
+        return [copy.deepcopy(s) for s in sorted(self._schedules.values(), key=lambda s: s.created_at)]
+
+    def update_schedule(self, schedule_id, *, enabled=None, next_run_at=None) -> ScheduleRecord | None:
+        with self._lock:
+            s = self._schedules.get(schedule_id)
+            if s is None:
+                return None
+            if enabled is not None:
+                s.enabled = enabled
+            if next_run_at is not None:
+                s.next_run_at = next_run_at
+            return copy.deepcopy(s)
+
+    def delete_schedule(self, schedule_id: str) -> bool:
+        with self._lock:
+            return self._schedules.pop(schedule_id, None) is not None
+
+    def claim_due_schedules(self, now: datetime, next_run) -> list[ScheduleRecord]:
+        claimed = []
+        with self._lock:
+            for s in sorted(self._schedules.values(), key=lambda s: s.next_run_at):
+                if s.enabled and s.next_run_at <= now:
+                    claimed.append(copy.deepcopy(s))
+                    s.next_run_at = next_run(s, now)
+                    s.last_run_at = now
+        return claimed
+
+    def record_schedule_run(self, schedule_id, ran_at, briefing_id, error) -> None:
+        with self._lock:
+            s = self._schedules.get(schedule_id)
+            if s is not None:
+                s.last_run_at, s.last_briefing_id, s.last_error = ran_at, briefing_id, error
 
     def close(self) -> None:
         pass

@@ -1,0 +1,9 @@
+{"id": "gnss-30d", "request": "Brief me on GNSS spoofing in the strait for the next 30 days", "as_of": "2026-03-01", "documents": ["msma-annual-threat-assessment-2026.md", "msma-vessel-reporting-policy.md"], "facts": ["142 GNSS spoofing incidents", "38 percent", "20 nautical miles", "keep rising through 2026"]}
+{"id": "dark-vessels", "request": "Brief me on dark vessels in the strait", "as_of": "2026-03-01", "documents": ["msma-vessel-reporting-policy.md", "msma-annual-threat-assessment-2026.md"], "facts": ["more than 6 hours", "20 nautical miles", "open an incident record"]}
+{"id": "drones-daily", "request": "Daily brief on drone sightings near ports", "as_of": "2026-03-01", "documents": ["msma-annual-threat-assessment-2026.md"], "facts": ["23 reported sightings", "drone-detection radar"]}
+{"id": "port-access", "request": "Brief me on port access passes and visitor escorts", "as_of": "2026-03-01", "documents": ["msma-port-access-procedures.pdf"], "facts": ["at most 4 visitors", "maximum of 14 days", "within 2 hours"]}
+{"id": "cyber-14d", "request": "Brief me on cyber incident response for the next 14 days", "as_of": "2026-03-01", "documents": ["msma-cyber-incident-response-plan.md", "msma-annual-threat-assessment-2026.md"], "facts": ["Severity 1", "Duty Security Officer", "within 30 minutes"]}
+{"id": "travel", "request": "Brief me on travel approval and per diem", "as_of": "2026-03-01", "documents": ["msma-travel-and-procurement-rules.html"], "facts": ["185 Meridian credits", "10 working days", "320 credits"]}
+{"id": "handling", "request": "Brief me on handling RESTRICTED information", "as_of": "2026-03-01", "documents": ["msma-information-handling-handbook.md", "msma-cyber-incident-response-plan.md"], "facts": ["same working day"]}
+{"id": "volcano", "request": "Brief me on the volcanic eruption in Iceland", "answerable": false}
+{"id": "election", "request": "Brief me on the parliamentary election results", "answerable": false}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -13,10 +14,14 @@ from ibn_sina.services import Services, build_services  # noqa: E402
 REPO = Path(__file__).resolve().parents[3]
 SAMPLES = REPO / "samples"
 DATASET = REPO / "eval" / "datasets" / "msma-qa.jsonl"
+BRIEFING_DATASET = REPO / "eval" / "datasets" / "msma-briefings.jsonl"
+# One throwaway data directory per test run: briefing files and the development signing key live here.
+DATA_DIR = tempfile.mkdtemp(prefix="ibn-sina-test-")
 
 
 def memory_settings(**overrides) -> Settings:
-    base = {"store": "memory", "embeddings_provider": "hash", "llm_provider": "extractive", "reranker": "none"}
+    base = {"store": "memory", "embeddings_provider": "hash", "llm_provider": "extractive", "reranker": "none",
+            "data_dir": DATA_DIR, "scheduler_enabled": False}
     return Settings(_env_file=None, **{**base, **overrides})
 
 

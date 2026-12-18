@@ -56,9 +56,10 @@ class HybridRetriever:
         self.store, self.embedder, self.reranker = store, embedder, reranker
         self.candidates, self.rrf_k = candidates, rrf_k
 
-    def retrieve(self, query: str, top_k: int) -> list[ScoredChunk]:
-        dense = self.store.vector_search(self.embedder.embed_query(query), self.candidates)
-        lexical = self.store.lexical_search(query, self.candidates)
+    def retrieve(self, query: str, top_k: int, document_ids: list[str] | None = None) -> list[ScoredChunk]:
+        """Top passages for ``query``; with ``document_ids``, only from those documents."""
+        dense = self.store.vector_search(self.embedder.embed_query(query), self.candidates, document_ids)
+        lexical = self.store.lexical_search(query, self.candidates, document_ids)
         fused = rrf_fuse({"vector": dense, "lexical": lexical}, k=self.rrf_k)
         if self.reranker is not None:
             fused = self.reranker.rerank(query, fused[: max(top_k * 3, 15)])

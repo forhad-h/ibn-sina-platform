@@ -1,7 +1,7 @@
 [project]
 name = "ibn-sina"
 version = "0.1.0"
-description = "Ibn Sina: AI-augmented intelligence analysis. Phase 1: document RAG with citations."
+description = "Ibn Sina: AI-augmented intelligence analysis. Document Q&A with citations and automated briefings."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -17,6 +17,10 @@ dependencies = [
   "psycopg[binary,pool]>=3.2",
   "pgvector>=0.3",
   "anthropic>=2.20",
+  # Phase 4 briefings: HTML/Markdown templates, PDF rendering (needs the Pango system libraries), PDF signing.
+  "jinja2>=3.1",
+  "weasyprint>=62",
+  "pyhanko>=0.25",
 ]
 
 [project.optional-dependencies]
@@ -37,6 +41,7 @@ packages = ["src/ibn_sina"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["postgres: needs a Postgres+pgvector database (set IBN_SINA_TEST_DATABASE_URL)"]
+filterwarnings = ["ignore:.*DSA.*:DeprecationWarning", "ignore::cryptography.utils.CryptographyDeprecationWarning"]
 
 [tool.ruff]
 line-length = 120

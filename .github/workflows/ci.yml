@@ -32,6 +32,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: services/api/pyproject.toml
+      - name: System libraries for PDF briefings (WeasyPrint needs Pango)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core
       - run: pip install -e ".[dev]"
       - name: Lint
         run: ruff check src tests
@@ -48,11 +50,23 @@ jobs:
           ibn-sina eval --output eval-report.json
           --min-retrieval-hit-rate 0.95 --min-retrieval-mrr 0.85 --min-citation-precision 0.9
           --min-fact-recall 0.75 --min-answer-accuracy 0.7 --min-abstention-accuracy 1.0
+      - name: "Briefing eval gate (offline baseline)"
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: >
+          ibn-sina eval-briefings --output briefing-eval-report.json
+          --min-source-precision 0.85 --min-fact-recall 0.85 --min-section-coverage 0.7
+          --min-citation-coverage 1.0 --min-mean-support 0.9 --min-briefing-accuracy 0.7
+          --min-abstention-accuracy 1.0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: eval-report
-          path: eval-report.json
+          path: |
+            eval-report.json
+            briefing-eval-report.json
 
   docker:
     runs-on: ubuntu-latest
@@ -68,5 +82,12 @@ jobs:
           curl -fsS -X POST http://localhost:8000/api/chat -H 'content-type: application/json' \
             -d '{"question":"How many visitors can one escort accompany?"}' | tee /tmp/chat.json
           grep -q '4 visitors' /tmp/chat.json
+          curl -fsS -X POST http://localhost:8000/api/briefings -H 'content-type: application/json' \
+            -d '{"request":"Brief me on dark vessels in the strait"}' | tee /tmp/brief.json
+          id=$(python3 -c 'import json; print(json.load(open("/tmp/brief.json"))["id"])')
+          curl -fsS -o /tmp/brief.pdf http://localhost:8000/api/briefings/$id/file
+          head -c 5 /tmp/brief.pdf | grep -q '%PDF'
+          curl -fsS -X POST http://localhost:8000/api/briefings/verify -F file=@/tmp/brief.pdf | tee /tmp/verify.json
+          grep -q '"authentic":true' /tmp/verify.json
       - if: failure()
         run: docker compose logs

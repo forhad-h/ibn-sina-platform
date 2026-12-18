@@ -1,4 +1,4 @@
-"""Command line: ``ibn-sina serve | ingest | ask | eval | reindex``."""
+"""Command line: ``ibn-sina serve | ingest | ask | brief | scheduler | eval | eval-briefings | reindex``."""
 
 from __future__ import annotations
 
@@ -75,6 +75,93 @@ def cmd_ask(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_brief(args: argparse.Namespace) -> int:
+    from datetime import date
+
+    from ibn_sina.briefing.render import render_html, render_markdown
+    from ibn_sina.briefing.templates import parse_request
+
+    request = parse_request(args.request)
+    if args.template:
+        request.template = args.template
+    if args.days:
+        request.horizon_days = args.days
+    if args.classification:
+        request.classification = args.classification
+    if args.as_of:
+        request.as_of = date.fromisoformat(args.as_of)
+    services = build_services(Settings())
+    try:
+        record = services.briefings.create(request)
+        briefing = services.briefings.briefing(record)
+        if args.output:
+            out = Path(args.output)
+            suffix = out.suffix.lower()
+            if suffix in {".md", ".markdown"}:
+                out.write_text(render_markdown(briefing))
+            elif suffix in {".html", ".htm"}:
+                out.write_text(render_html(briefing, requested_classification=request.classification))
+            else:
+                out.write_bytes(services.briefings.file(record))
+            print(f"wrote {out}")
+        else:
+            print(render_markdown(briefing))
+    finally:
+        services.close()
+    print(f"briefing {record.id}: {record.title} [{record.classification}], "
+          f"{record.content['verification']['statements']} cited statements, sha256 {record.sha256}",
+          file=sys.stderr)
+    return 0
+
+
+def cmd_scheduler(args: argparse.Namespace) -> int:
+    import logging
+
+    from ibn_sina.briefing.scheduler import BriefingScheduler
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    services = build_services(Settings())
+    scheduler = BriefingScheduler(services.briefings, args.interval or services.settings.scheduler_interval_seconds)
+    try:
+        if args.once:
+            print(f"{scheduler.tick()} scheduled briefing(s) generated")
+        else:
+            scheduler.run_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        services.close()
+    return 0
+
+
+def cmd_eval_briefings(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.briefings import BRIEFING_METRICS, load_briefing_dataset, run_briefing_eval
+
+    settings = Settings().model_copy(update={"store": "memory"})
+    services = build_services(settings)
+    try:
+        ingest_paths(services, [args.corpus], quiet=True)
+        report = run_briefing_eval(services.briefings.generator, load_briefing_dataset(args.dataset),
+                                   suite=Path(args.dataset).stem)
+    finally:
+        services.close()
+    for r in report.results:
+        mark = "PASS" if r.passed else "FAIL"
+        detail = "" if r.passed else f"  {r.problems}"
+        print(f"{mark} {r.id}{detail}")
+    print(f"\n{report.suite}: {report.total} briefings, writer {report.model_id}")
+    for name in BRIEFING_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in BRIEFING_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     settings = Settings()
     if not args.use_store:
@@ -140,6 +227,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("question")
     p.add_argument("--top-k", type=int, default=None)
     p.set_defaults(func=cmd_ask)
+
+    p = sub.add_parser("brief", help='generate a briefing, e.g. "Brief me on GNSS spoofing for the next 30 days"')
+    p.add_argument("request")
+    p.add_argument("--output", "-o", help="write to a file: .pdf (signed), .html or .md; Markdown to stdout if omitted")
+    p.add_argument("--template", choices=["standard", "daily"])
+    p.add_argument("--days", type=int, help="horizon in days (overrides the request text)")
+    p.add_argument("--classification", help="minimum classification; cited sources can raise it")
+    p.add_argument("--as-of", help="reference date for the horizon, YYYY-MM-DD (default: today, UTC)")
+    p.set_defaults(func=cmd_brief)
+
+    p = sub.add_parser("scheduler", help="generate scheduled briefings when they are due")
+    p.add_argument("--once", action="store_true", help="run whatever is due now, then exit")
+    p.add_argument("--interval", type=float, default=None, help="seconds between checks")
+    p.set_defaults(func=cmd_scheduler)
+
+    p = sub.add_parser("eval-briefings", help="score briefing generation on a briefing set")
+    p.add_argument("--dataset", default="eval/datasets/msma-briefings.jsonl")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.briefings import BRIEFING_METRICS
+
+    for name in BRIEFING_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_briefings)
 
     p = sub.add_parser("eval", help="score the pipeline on a question set")
     p.add_argument("--dataset", default="eval/datasets/msma-qa.jsonl")

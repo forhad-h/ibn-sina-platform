@@ -73,3 +73,8 @@ secrets/
 eval/report.json
 eval-report.json
 .env
+
+# Ibn Sina runtime data (briefing files, development signing key)
+data/
+eval/briefing-report.json
+briefing-eval-report.json

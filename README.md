@@ -5,7 +5,7 @@
 **LLM-native reasoning over the full intelligence data lake.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: Phase 1](https://img.shields.io/badge/Status-Phase%201%20(document%20RAG)-blueviolet)](#repository-status)
+[![Status: Phases 1 and 4](https://img.shields.io/badge/Status-Phases%201%20%2B%204%20(RAG%20%2B%20briefings)-blueviolet)](#repository-status)
 [![CI](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml)
 [![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
@@ -20,16 +20,20 @@
 
 ## Repository Status
 
-**Phase 1 (document ingestion + RAG with citations) is built and runs locally.** Upload PDF, Markdown,
-HTML or text files, ask questions in a chat UI, and get answers whose `[n]` markers link to the exact
-passages (and PDF pages) that support them. The later phases still depend on the upstream data lake.
+**Phase 1 (document ingestion + RAG with citations) and Phase 4 (automated briefings) are built and run
+locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
+`[n]` markers link to the exact passages (and PDF pages) that support them. Ask for a briefing ("Brief me
+on X for the next 30 days", or on a schedule) and get a multi-section PDF in which every statement cites
+its source, with classification banners, a watermark and a tamper-evident signature. Phases 2, 3 and 5–7,
+and the maps and telemetry charts in Phase 4, depend on the upstream data lake.
 
 | Path | What it is |
 |---|---|
 | `services/api/` | FastAPI service: ingestion, hybrid retrieval, answer generation, chat API, built-in chat UI, CLI |
 | `samples/` | Six fictional policy documents (a made-up maritime authority) used for the demo, tests and eval |
-| `eval/datasets/` | Question set with expected sources and key facts, including questions the corpus can't answer |
-| `docs/phase-1.md` | How the pipeline works and the design decisions behind it |
+| `eval/datasets/` | Question and briefing sets with expected sources and key facts, including topics the corpus doesn't cover |
+| `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
+| `docs/phase-4.md` | How briefings are generated, checked, rendered, signed and scheduled; what is deferred |
 | `docker-compose.yml` | Postgres 16 with pgvector, the API, and an optional Ollama profile |
 
 ## Getting Started
@@ -63,12 +67,23 @@ make install          # .venv with the API and dev tools
 make dev              # API + UI on http://localhost:8000 with an in-memory store
 make test             # unit + API tests (set IBN_SINA_TEST_DATABASE_URL to include Postgres tests)
 make eval             # score retrieval, citations and answers on eval/datasets/msma-qa.jsonl
+make eval-briefings   # score briefings on eval/datasets/msma-briefings.jsonl
 ```
+
+**Briefings:** open the *Briefings* tab in the UI, or run
+`docker compose exec api ibn-sina brief "Brief me on dark vessels in the strait" -o /tmp/b.pdf`
+(`make brief Q="..."` copies it out). PDF rendering needs the Pango libraries (in the Docker image; on
+Debian/Ubuntu `apt install libpango-1.0-0 libpangoft2-1.0-0`); without them briefings are stored as HTML.
+Set `IBN_SINA_BRIEFING_SIGNING_KEY` to sign with your organisation's certificate instead of the
+self-signed development key. See [docs/phase-4.md](docs/phase-4.md).
 
 **API in brief:** `POST /api/documents` (multipart `files`), `GET /api/documents`,
 `DELETE /api/documents/{id}`, `POST /api/chat` (`{"question", "conversation_id"?}`) returns the answer,
 `grounded`, `citations` (chunk, document, page, snippet) and the retrieved `passages`;
 `GET /api/chunks/{id}` opens a cited passage; `GET /api/conversations/{id}/messages` returns the history.
+Briefings: `POST /api/briefings` (`{"request": "Brief me on X for the next 30 days"}` or explicit fields),
+`GET /api/briefings[/{id}[/file|/html|/markdown]]`, `POST /api/briefings/verify` (multipart `file`),
+and schedules under `/api/briefing-schedules`.
 
 ---
 
@@ -613,15 +628,15 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 4 — Automated Briefing Generation (Weeks 7-9)
 **Goal**: AI generates a polished PDF intelligence briefing
 
-- [ ] Briefing template engine (Jinja2 + React-PDF / WeasyPrint)
-- [ ] Multi-section structure (Situation, Background, Assessment, Recommendations)
-- [ ] Map embedding (deck.gl → static image via headless browser)
-- [ ] Chart embedding (matplotlib / Recharts → image)
-- [ ] Source citation (every claim links back to document chunk)
-- [ ] Scheduled briefings (cron via Temporal — "Daily contested-strait brief at 0600Z")
-- [ ] Ad-hoc briefing ("Brief me on X for the next 30 days")
-- [ ] Classification header / footer
-- [ ] Watermarking + tamper-evident PDF signing
+- [x] Briefing template engine (Jinja2 + WeasyPrint; HTML, PDF and Markdown from one structured briefing)
+- [x] Multi-section structure (Key Judgments, Situation, Background, Assessment, Recommendations; a daily template)
+- [ ] Map embedding (deck.gl → static image via headless browser): needs the al-Idrisi data lake; figure-provider extension point in place
+- [x] Chart embedding (SVG charts drawn from the briefing; charts of live telemetry wait for the data lake)
+- [x] Source citation (every claim links back to document chunk; uncited sentences are removed before rendering)
+- [x] Scheduled briefings (UTC cron with a built-in scheduler — "Daily contested-strait brief at 0600Z"; Temporal later)
+- [x] Ad-hoc briefing ("Brief me on X for the next 30 days")
+- [x] Classification header / footer (highest marking of the cited sources, portion marks per paragraph)
+- [x] Watermarking + tamper-evident PDF signing (PAdES certification, verify endpoint)
 
 **Deliverable**: One-click "Generate daily contested-strait brief" → 12-page PDF with maps, charts, citations.
 

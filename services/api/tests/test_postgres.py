@@ -19,7 +19,7 @@ def pg():
 
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
-                     "schema_meta CASCADE")
+                     "briefings, briefing_schedules, schema_meta CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -60,3 +60,42 @@ def test_embedder_change_is_detected_and_reindex_fixes_it(pg):
 def test_eval_run_is_recorded(pg):
     rid = pg.store.record_eval_run("suite", "extractive-v1", {"k": 1}, 3, {"answer_accuracy": 1.0})
     assert rid
+
+
+def test_briefings_and_schedules_in_postgres(pg):
+    from datetime import UTC, date, datetime, timedelta
+
+    from ibn_sina.briefing.templates import parse_request
+
+    for f in ("msma-annual-threat-assessment-2026.md", "msma-vessel-reporting-policy.md"):
+        pg.ingestor.ingest_bytes(f, (SAMPLES / f).read_bytes())
+    threat = next(d.id for d in pg.store.list_documents() if "Threat" in d.title)
+
+    request = parse_request("Brief me on GNSS spoofing in the strait for the next 30 days")
+    request.as_of = date(2026, 3, 1)
+    record = pg.briefings.create(request)
+    stored = pg.store.get_briefing(record.id)
+    assert stored.sha256 == record.sha256 and stored.content["verification"]["statements"] >= 8
+    assert stored.request["horizon_days"] == 30 and stored.created_at.tzinfo is not None
+    assert pg.store.find_briefing_by_sha256(record.sha256).id == record.id
+    assert pg.briefings.verify(pg.briefings.file(record)).registered
+    assert pg.store.get_briefing("not-a-uuid") is None
+
+    # Scoped retrieval only returns the chosen documents' passages.
+    hits = pg.retriever.retrieve("GNSS spoofing", 10, document_ids=[threat])
+    assert hits and {h.chunk.document_id for h in hits} == {threat}
+
+    now = datetime(2026, 3, 2, 5, 0, tzinfo=UTC)
+    schedule = pg.briefings.add_schedule("GNSS", "0 6 * * *", parse_request("GNSS spoofing in the strait"), now=now)
+    later = now + timedelta(hours=2)
+    first = pg.store.claim_due_schedules(later, lambda s, t: t + timedelta(days=1))
+    assert [s.id for s in first] == [schedule.id]
+    assert pg.store.claim_due_schedules(later, lambda s, t: t + timedelta(days=1)) == []
+    pg.store.record_schedule_run(schedule.id, later, record.id, None)
+    got = pg.store.get_schedule(schedule.id)
+    assert got.last_briefing_id == record.id and got.next_run_at == later + timedelta(days=1)
+    assert pg.store.update_schedule(schedule.id, enabled=False).enabled is False
+    assert pg.store.delete_schedule(schedule.id) and pg.store.list_schedules() == []
+
+    pg.briefings.delete(record.id)
+    assert pg.store.list_briefings() == []

@@ -88,3 +88,39 @@ class Answer:
     token_usage: dict[str, Any] = field(default_factory=dict)
     conversation_id: str | None = None
     message_id: str | None = None
+
+
+@dataclass
+class BriefingRecord:
+    """A generated briefing as stored: structured content plus the signed file it was rendered to."""
+
+    id: str
+    title: str
+    topic: str
+    classification: str
+    template: str
+    format: str  # format of the stored file: 'pdf', or 'html' when PDF rendering is unavailable
+    generated_by_model: str
+    request: dict[str, Any]
+    content: dict[str, Any]  # see ibn_sina.briefing.models.Briefing.to_dict
+    sources: list[str]  # document IDs cited
+    file_path: str | None = None
+    sha256: str | None = None
+    signature: dict[str, Any] | None = None
+    schedule_id: str | None = None
+    latency_ms: int | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class ScheduleRecord:
+    id: str
+    name: str
+    cron: str
+    request: dict[str, Any]
+    next_run_at: datetime
+    enabled: bool = True
+    last_run_at: datetime | None = None
+    last_briefing_id: str | None = None
+    last_error: str | None = None
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
