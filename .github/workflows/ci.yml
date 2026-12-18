@@ -39,7 +39,7 @@ jobs:
         env:
           IBN_SINA_TEST_DATABASE_URL: postgresql://ibnsina:ibnsina@localhost:5432/ibnsina
         run: pytest -q
-      - name: Eval gate (offline baseline: hash embeddings + extractive answers)
+      - name: "Eval gate (offline baseline: hash embeddings and extractive answers)"
         working-directory: .
         env:
           IBN_SINA_EMBEDDINGS_PROVIDER: hash
