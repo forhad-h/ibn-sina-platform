@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ibn Sina · Document Q&amp;A</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #17202a; --muted: #5d6b7a; --border: #dde2e8;
+    --accent: #1f5fbf; --accent-soft: #e6eefb; --warn: #9a5b00; --warn-soft: #fff4e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11161c; --panel: #1a2129; --text: #e5eaf0; --muted: #94a3b3; --border: #2b3541;
+            --accent: #7aa7ff; --accent-soft: #1e2c44; --warn: #f0b45c; --warn-soft: #3a2c14; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: 280px 1fr 360px; height: calc(100vh - 50px); }
+  aside, section { overflow: auto; }
+  aside { border-right: 1px solid var(--border); padding: 16px; background: var(--panel); }
+  #sources { border-left: 1px solid var(--border); border-right: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+  .drop { border: 1.5px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); cursor: pointer; margin-bottom: 8px; }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  #upload-status { font-size: 13px; color: var(--muted); min-height: 1.2em; margin-bottom: 12px; white-space: pre-line; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  #docs li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
+  #docs li small { color: var(--muted); display: block; }
+  #docs button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; }
+  #chat { display: flex; flex-direction: column; }
+  #log { flex: 1; overflow: auto; padding: 20px; }
+  .msg { max-width: 760px; margin: 0 auto 16px; }
+  .msg.user .bubble { background: var(--accent-soft); }
+  .bubble { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; }
+  .msg .who { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .cite { display: inline-block; min-width: 1.6em; padding: 0 4px; margin: 0 1px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; text-align: center; cursor: pointer; border: 0; }
+  .note { font-size: 12px; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 4px 8px; margin-top: 6px; display: inline-block; }
+  .stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  form { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--panel); }
+  textarea { flex: 1; resize: none; height: 46px; font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 18px; font: inherit; cursor: pointer; }
+  button.primary:disabled { opacity: .5; cursor: default; }
+  .source { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; font-size: 13px; }
+  .source.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .source .title { font-weight: 600; }
+  .source .where { color: var(--muted); font-size: 12px; }
+  .source .text { white-space: pre-wrap; margin-top: 6px; max-height: 220px; overflow: auto; }
+  .empty { color: var(--muted); font-size: 14px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #chat { height: 70vh; } }
+</style>
+</head>
+<body>
+<header><h1>Ibn Sina</h1><span class="meta" id="meta">Document Q&amp;A with citations</span></header>
+<main>
+  <aside>
+    <h2>Documents</h2>
+    <label class="drop" id="drop">Drop PDF, TXT, Markdown or HTML files here, or click to choose
+      <input type="file" id="file" multiple accept=".pdf,.txt,.md,.markdown,.html,.htm" hidden>
+    </label>
+    <div id="upload-status"></div>
+    <ul id="docs"></ul>
+  </aside>
+  <section id="chat">
+    <div id="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
+    <form id="ask">
+      <textarea id="q" placeholder="Ask about your documents…" required></textarea>
+      <button class="primary" id="send">Ask</button>
+    </form>
+  </section>
+  <aside id="sources">
+    <h2>Sources</h2>
+    <div id="source-list"><p class="empty">Sources for the latest answer appear here.</p></div>
+  </aside>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+let conversationId = null;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return node;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { const j = await res.json(); detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
+    throw new Error(detail);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+async function loadMeta() {
+  try {
+    const h = await api("/api/health");
+    $("#meta").textContent = `answers: ${h.llm} · embeddings: ${h.embedder}` + (h.reranker ? ` · rerank: ${h.reranker}` : "");
+  } catch (e) { $("#meta").textContent = "service unavailable"; }
+}
+
+async function loadDocs() {
+  const docs = await api("/api/documents");
+  const list = $("#docs");
+  list.replaceChildren();
+  if (!docs.length) { list.append(el("li", { class: "empty" }, "No documents yet.")); return; }
+  for (const d of docs) {
+    list.append(el("li", {},
+      el("span", {}, d.title, el("small", {}, `${d.chunk_count} chunks · ${d.metadata.filename || d.mime_type}`)),
+      el("button", { title: "Remove", onclick: async () => { if (confirm(`Remove “${d.title}”?`)) { await api(`/api/documents/${d.id}`, { method: "DELETE" }); loadDocs(); } } }, "✕")));
+  }
+}
+
+async function upload(files) {
+  if (!files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append("files", f);
+  $("#upload-status").textContent = `Indexing ${files.length} file(s)…`;
+  try {
+    const results = await api("/api/documents", { method: "POST", body: fd });
+    $("#upload-status").textContent = results.map(r => r.error ? `${r.filename}: ${r.error}` : `${r.filename}: ${r.created ? "indexed" : "already indexed"}`).join("\n");
+  } catch (e) { $("#upload-status").textContent = `Upload failed: ${e.message}`; }
+  loadDocs();
+}
+
+function renderAnswer(text, onCite) {
+  const frag = document.createDocumentFragment();
+  const re = /\[(\d+)\]/g; let last = 0, m;
+  while ((m = re.exec(text))) {
+    frag.append(text.slice(last, m.index));
+    const n = Number(m[1]);
+    frag.append(el("button", { class: "cite", type: "button", onclick: () => onCite(n) }, n));
+    last = re.lastIndex;
+  }
+  frag.append(text.slice(last));
+  return frag;
+}
+
+function showSources(resp, highlight) {
+  const box = $("#source-list");
+  box.replaceChildren();
+  const cited = new Set(resp.citations.map(c => c.marker));
+  const passages = resp.passages.filter(p => cited.has(p.marker));
+  if (!passages.length) { box.append(el("p", { class: "empty" }, "This answer cites no passages.")); return; }
+  for (const p of passages) {
+    const where = [p.page ? `page ${p.page}` : null, `relevance ${p.score.toFixed(3)}`].filter(Boolean).join(" · ");
+    const card = el("div", { class: "source" + (p.marker === highlight ? " active" : ""), id: `src-${p.marker}` },
+      el("div", { class: "title" }, `[${p.marker}] ${p.document_title}`), el("div", { class: "where" }, where),
+      el("div", { class: "text" }, p.content));
+    box.append(card);
+  }
+  if (highlight) document.getElementById(`src-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function addMessage(role, content) {
+  const log = $("#log");
+  log.querySelector(".empty")?.remove();
+  const bubble = el("div", { class: "bubble" });
+  if (content instanceof Node) bubble.append(content); else bubble.textContent = content;
+  const msg = el("div", { class: `msg ${role}` }, el("div", { class: "who" }, role === "user" ? "You" : "Ibn Sina"), bubble);
+  log.append(msg); log.scrollTop = log.scrollHeight;
+  return msg;
+}
+
+$("#ask").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const question = $("#q").value.trim();
+  if (!question) return;
+  $("#q").value = ""; $("#send").disabled = true;
+  addMessage("user", question);
+  const pending = addMessage("assistant", "Searching the documents…");
+  try {
+    const resp = await api("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, conversation_id: conversationId }) });
+    conversationId = resp.conversation_id;
+    const bubble = pending.querySelector(".bubble");
+    bubble.replaceChildren(renderAnswer(resp.answer, (n) => showSources(resp, n)));
+    if (!resp.grounded) pending.append(el("div", { class: "note" }, "No supporting passage was cited. Treat this answer with care."));
+    pending.append(el("div", { class: "stats" }, `${resp.model_id} · ${resp.latency_ms} ms · ${resp.citations.length} source(s)`));
+    showSources(resp);
+  } catch (e) {
+    pending.querySelector(".bubble").textContent = `Error: ${e.message}`;
+  } finally { $("#send").disabled = false; $("#q").focus(); }
+});
+
+$("#q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#ask").requestSubmit(); } });
+$("#file").addEventListener("change", (e) => { upload([...e.target.files]); e.target.value = ""; });
+const drop = $("#drop");
+drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]); });
+
+loadMeta(); loadDocs();
+</script>
+</body>
+</html>

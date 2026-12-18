@@ -1,0 +1,53 @@
+# Local stack for Phase 1: Postgres with pgvector + the Ibn Sina API and chat UI.
+#   cp .env.example .env    # optional: choose embeddings / answer model
+#   docker compose up --build
+#   open http://localhost:8000
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ibnsina
+      POSTGRES_PASSWORD: ibnsina
+      POSTGRES_DB: ibnsina
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ibnsina -d ibnsina"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      IBN_SINA_STORE: postgres
+      IBN_SINA_DATABASE_URL: postgresql://ibnsina:ibnsina@db:5432/ibnsina
+      IBN_SINA_OLLAMA_URL: ${IBN_SINA_OLLAMA_URL:-http://ollama:11434}
+    ports:
+      - "8000:8000"
+    volumes:
+      - models:/models
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Optional local LLM: docker compose --profile ollama up, then set IBN_SINA_LLM_PROVIDER=ollama.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  pgdata:
+  models:
+  ollama:

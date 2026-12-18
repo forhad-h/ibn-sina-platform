@@ -5,7 +5,8 @@
 **LLM-native reasoning over the full intelligence data lake.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: In Design](https://img.shields.io/badge/Status-In%20Design-blueviolet)](#-repository-status)
+[![Status: Phase 1](https://img.shields.io/badge/Status-Phase%201%20(document%20RAG)-blueviolet)](#repository-status)
+[![CI](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml)
 [![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
 
@@ -14,6 +15,60 @@
 **Part of a 5-project intelligence-platform portfolio.** See [idrisi-platform](https://github.com/forhad-h/idrisi-platform) (sense), [majid-platform](https://github.com/forhad-h/majid-platform) (track), [haytham-platform](https://github.com/forhad-h/haytham-platform) (test), and [nizam-platform](https://github.com/forhad-h/nizam-platform) (decide).
 
 </div>
+
+---
+
+## Repository Status
+
+**Phase 1 (document ingestion + RAG with citations) is built and runs locally.** Upload PDF, Markdown,
+HTML or text files, ask questions in a chat UI, and get answers whose `[n]` markers link to the exact
+passages (and PDF pages) that support them. The later phases still depend on the upstream data lake.
+
+| Path | What it is |
+|---|---|
+| `services/api/` | FastAPI service: ingestion, hybrid retrieval, answer generation, chat API, built-in chat UI, CLI |
+| `samples/` | Six fictional policy documents (a made-up maritime authority) used for the demo, tests and eval |
+| `eval/datasets/` | Question set with expected sources and key facts, including questions the corpus can't answer |
+| `docs/phase-1.md` | How the pipeline works and the design decisions behind it |
+| `docker-compose.yml` | Postgres 16 with pgvector, the API, and an optional Ollama profile |
+
+## Getting Started
+
+You need Docker (for the full stack) or Python 3.11+ (for local development).
+
+```bash
+docker compose up --build -d        # Postgres + pgvector and the API
+docker compose exec api ibn-sina ingest samples   # load the sample documents (or upload in the UI)
+# then open http://localhost:8000 for the chat UI (API docs at /docs)
+```
+
+The defaults run fully offline: keyword-style hash embeddings plus BM25, and an **extractive** answerer
+that quotes the best supporting sentences with citations (no model needed). To get better retrieval and
+written answers, copy `.env.example` to `.env` and set:
+
+| Setting | Options |
+|---|---|
+| `IBN_SINA_EMBEDDINGS_PROVIDER` | `hash` (default), `fastembed` (local `BAAI/bge-small-en-v1.5`, downloaded once), `ollama` |
+| `IBN_SINA_LLM_PROVIDER` | `extractive` (default), `anthropic` (Claude, needs `ANTHROPIC_API_KEY`), `ollama` (local Llama etc.) |
+| `IBN_SINA_RERANKER` | `none` (default) or `cross-encoder` (local, via fastembed) |
+
+After changing the embedding provider on a database that already has documents, run
+`docker compose exec api ibn-sina reindex`. For a local model, start Ollama with
+`docker compose --profile ollama up -d` and pull a model (`docker compose exec ollama ollama pull llama3.2`).
+
+**Local development without Docker:**
+
+```bash
+make install          # .venv with the API and dev tools
+make dev              # API + UI on http://localhost:8000 with an in-memory store
+make test             # unit + API tests (set IBN_SINA_TEST_DATABASE_URL to include Postgres tests)
+make eval             # score retrieval, citations and answers on eval/datasets/msma-qa.jsonl
+```
+
+**API in brief:** `POST /api/documents` (multipart `files`), `GET /api/documents`,
+`DELETE /api/documents/{id}`, `POST /api/chat` (`{"question", "conversation_id"?}`) returns the answer,
+`grounded`, `citations` (chunk, document, page, snippet) and the retrieved `passages`;
+`GET /api/chunks/{id}` opens a cited passage; `GET /api/conversations/{id}/messages` returns the history.
 
 ---
 
@@ -517,15 +572,15 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 1 — Document Ingestion + RAG Foundation (Weeks 1-3)
 **Goal**: Ask questions about a corpus of documents and get cited answers
 
-- [ ] Document ingestion pipeline (Unstructured.io + Docling)
-- [ ] Chunking strategy (semantic, recursive, parent-document)
-- [ ] Embedding generation (nomic-embed-text, bge-large, or OpenAI)
-- [ ] Vector store (Qdrant or pgvector — reuse from al-Idrisi)
-- [ ] Hybrid retrieval (vector + BM25 via Elasticsearch or pg_fulltext)
-- [ ] Re-ranking (Cohere Rerank 3 or bge-reranker)
-- [ ] Citation tracking (which chunks supported the answer)
-- [ ] Conversational chat UI (Vercel AI SDK + Assistant-UI)
-- [ ] Eval harness (RAGAS against held-out Q&A set)
+- [x] Document ingestion pipeline (PDF via pypdf, Markdown, HTML, text; Unstructured.io/Docling for scanned and complex layouts still to come)
+- [x] Chunking strategy (sentence-aware, page- and section-aware, with overlap)
+- [x] Embedding generation (pluggable: local bge-small via fastembed, nomic-embed-text via Ollama, offline hash baseline)
+- [x] Vector store (pgvector with HNSW)
+- [x] Hybrid retrieval (vector + Postgres full-text, fused with reciprocal rank fusion)
+- [x] Re-ranking (optional local cross-encoder)
+- [x] Citation tracking (which chunks supported the answer, stored with each message; Claude's native citations API)
+- [x] Conversational chat UI (built-in single-page UI with clickable citations; a Next.js/Assistant-UI front end comes later)
+- [x] Eval harness (RAGAS-style metrics without a judge model: retrieval hit rate/MRR, citation precision, fact recall, answer accuracy, abstention; gated in CI)
 
 **Deliverable**: Upload 50 PDFs → ask "What is the policy on X?" → get answer with clickable citations.
 

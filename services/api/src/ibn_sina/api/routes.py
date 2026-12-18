@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+
+from ibn_sina import __version__
+from ibn_sina.api.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ChunkOut,
+    DocumentOut,
+    MessageOut,
+    UploadResult,
+)
+from ibn_sina.ingest import UnsupportedFileType
+from ibn_sina.rag.pipeline import ConversationNotFound
+from ibn_sina.services import Services
+
+router = APIRouter(prefix="/api")
+
+
+def _svc(request: Request) -> Services:
+    return request.app.state.services
+
+
+def _check_uuid(value: str, what: str) -> None:
+    try:
+        uuid.UUID(value)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found") from exc
+
+
+@router.get("/health")
+def health(request: Request) -> dict:
+    s = _svc(request)
+    return {
+        "status": "ok",
+        "version": __version__,
+        "store": s.settings.store,
+        "embedder": s.embedder.name,
+        "reranker": s.reranker.name if s.reranker else None,
+        "llm": s.llm.name,
+    }
+
+
+@router.post("/documents", response_model=list[UploadResult])
+async def upload_documents(request: Request, files: list[UploadFile] = File(...)) -> list[UploadResult]:
+    s = _svc(request)
+    limit = s.settings.max_upload_mb * 1024 * 1024
+    results: list[UploadResult] = []
+    for f in files:
+        name = f.filename or "upload"
+        data = await f.read(limit + 1)
+        if len(data) > limit:
+            results.append(UploadResult(filename=name, created=False,
+                                        error=f"File is larger than {s.settings.max_upload_mb} MB."))
+            continue
+        try:
+            res = s.ingestor.ingest_bytes(name, data, f.content_type)
+        except UnsupportedFileType as exc:
+            results.append(UploadResult(filename=name, created=False, error=str(exc)))
+            continue
+        results.append(UploadResult(filename=name, created=res.created, document=DocumentOut.of(res.document)))
+    if results and all(r.error for r in results):
+        raise HTTPException(422, [r.model_dump() for r in results])
+    return results
+
+
+@router.get("/documents", response_model=list[DocumentOut])
+def list_documents(request: Request) -> list[DocumentOut]:
+    return [DocumentOut.of(d) for d in _svc(request).store.list_documents()]
+
+
+@router.get("/documents/{document_id}", response_model=DocumentOut)
+def get_document(request: Request, document_id: str) -> DocumentOut:
+    _check_uuid(document_id, "document")
+    d = _svc(request).store.get_document(document_id)
+    if d is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    return DocumentOut.of(d)
+
+
+@router.get("/documents/{document_id}/chunks", response_model=list[ChunkOut])
+def get_document_chunks(request: Request, document_id: str) -> list[ChunkOut]:
+    _check_uuid(document_id, "document")
+    s = _svc(request)
+    d = s.store.get_document(document_id)
+    if d is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    return [ChunkOut.of(c, d.title) for c in s.store.get_chunks(document_id)]
+
+
+@router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(request: Request, document_id: str) -> None:
+    _check_uuid(document_id, "document")
+    if not _svc(request).store.delete_document(document_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+
+
+@router.get("/chunks/{chunk_id}", response_model=ChunkOut)
+def get_chunk(request: Request, chunk_id: str) -> ChunkOut:
+    _check_uuid(chunk_id, "chunk")
+    found = _svc(request).store.get_chunk(chunk_id)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
+    return ChunkOut.of(*found)
+
+
+@router.post("/chat", response_model=ChatResponse)
+def chat(request: Request, body: ChatRequest) -> ChatResponse:
+    s = _svc(request)
+    if body.conversation_id is not None:
+        _check_uuid(body.conversation_id, "conversation")
+    try:
+        answer = s.pipeline.ask(body.question, body.conversation_id, body.top_k)
+    except ConversationNotFound as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found") from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return ChatResponse.of(answer)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+def conversation_messages(request: Request, conversation_id: str) -> list[MessageOut]:
+    _check_uuid(conversation_id, "conversation")
+    s = _svc(request)
+    if not s.store.conversation_exists(conversation_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
+    return [MessageOut(id=m.id, role=m.role, content=m.content, citations=m.citations, model_id=m.model_id,
+                       latency_ms=m.latency_ms, created_at=m.created_at)
+            for m in s.store.get_messages(conversation_id)]

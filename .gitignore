@@ -70,3 +70,6 @@ secrets/
 *.pem
 *.key
 .puku/
+eval/report.json
+eval-report.json
+.env
