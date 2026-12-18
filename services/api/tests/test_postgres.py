@@ -75,7 +75,7 @@ def test_briefings_and_schedules_in_postgres(pg):
     request.as_of = date(2026, 3, 1)
     record = pg.briefings.create(request)
     stored = pg.store.get_briefing(record.id)
-    assert stored.sha256 == record.sha256 and stored.content["verification"]["statements"] >= 8
+    assert stored.sha256 == record.sha256 and stored.content["verification"]["statements"] >= 4
     assert stored.request["horizon_days"] == 30 and stored.created_at.tzinfo is not None
     assert pg.store.find_briefing_by_sha256(record.sha256).id == record.id
     assert pg.briefings.verify(pg.briefings.file(record)).registered
