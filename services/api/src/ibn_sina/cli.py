@@ -203,8 +203,9 @@ def cmd_eval(args: argparse.Namespace) -> int:
 def _entity_line(e) -> str:
     ids = "; ".join(f"{k.upper()} {', '.join(v)}" for k, v in e.identifiers.items())
     aliases = f" (also {', '.join(e.aliases[:4])})" if e.aliases else ""
-    return f"{e.entity_type:12s} {e.canonical_name}{aliases}{'  ' + ids if ids else ''}  [{e.mention_count} mentions, " \
-           f"{e.document_count} documents]  {e.id}"
+    ids = f"  {ids}" if ids else ""
+    return (f"{e.entity_type:12s} {e.canonical_name}{aliases}{ids}  [{e.mention_count} mentions, "
+            f"{e.document_count} documents]  {e.id}")
 
 
 def cmd_entities(args: argparse.Namespace) -> int:
