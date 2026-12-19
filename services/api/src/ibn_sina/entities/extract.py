@@ -109,7 +109,7 @@ def to_records(document: Document, chunk: Chunk, unit_list: list[Unit], cands: l
         if key in seen or s.id == o.id:
             continue
         seen.add(key)
-        unit = unit_list[cands[r.object].unit]
+        unit = unit_list[r.unit if r.unit >= 0 else cands[r.object].unit]
         relations.append(RelationEvidence(
             id=new_id(), subject_mention_id=s.id, object_mention_id=o.id, relation_type=r.relation_type,
             sentence=_sentence(content, unit), document_id=document.id, chunk_id=chunk.id,
@@ -366,7 +366,7 @@ class AnthropicExtractor:
             if si is None or oi is None or si == oi:
                 dropped += 1
                 continue
-            rels.append(UnitRelation(si, oi, rtype, 0.85))
+            rels.append(UnitRelation(si, oi, rtype, 0.85, cands[oi].unit))
         part = to_records(document, ch, unit_list, cands, rels, "llm")
         part.dropped_relations = dropped
         return part

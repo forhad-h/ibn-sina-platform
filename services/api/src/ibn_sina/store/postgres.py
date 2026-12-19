@@ -62,6 +62,10 @@ class PgStore:
             kwargs={"row_factory": dict_row}, configure=register_vector,
         )
 
+    @property
+    def pool(self) -> ConnectionPool:
+        return self._pool
+
     def close(self) -> None:
         self._pool.close()
 

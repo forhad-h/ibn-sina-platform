@@ -207,9 +207,7 @@ class Resolver:
                 for kb in b.keys:
                     if frozenset((ka, kb)) in self._different:
                         return True
-        if a.entity_type == PERSON and a.given and b.given and not _given_compatible(a.given, b.given):
-            return True
-        return False
+        return bool(a.entity_type == PERSON and a.given and b.given and not _given_compatible(a.given, b.given))
 
     def _union(self, i: int, j: int, rule: str, detail: str, force: bool = False) -> bool:
         ri, rj = self._find(i), self._find(j)
@@ -276,9 +274,7 @@ def _title_ok(title: str, full: Mention) -> bool:
     other = str(full.attributes.get("title", "")).lower().rstrip(".")
     if not title or not other:
         return True
-    if (title in FEMALE_TITLES and other in MALE_TITLES) or (title in MALE_TITLES and other in FEMALE_TITLES):
-        return False
-    return True
+    return not (title in FEMALE_TITLES and other in MALE_TITLES or title in MALE_TITLES and other in FEMALE_TITLES)
 
 
 def _given_compatible(a: set[str], b: set[str]) -> bool:
@@ -311,7 +307,7 @@ def _names(ms: list[Mention]) -> tuple[str, list[str]]:
 def _best_variant(variants: list[str]) -> str:
     """Prefer a mixed-case spelling ("Kestrel Dawn") to an all-caps one ("KESTREL DAWN")."""
     counts = Counter(variants)
-    return max(counts, key=lambda v: (not v.isupper() or len(v) <= 5, counts[v], v))
+    return max(counts, key=lambda v: (not v.isupper() or len(v) <= 5, v[:1].isupper(), counts[v], v))
 
 
 def _dedupe_reasons(reasons: list[dict[str, Any]]) -> list[dict[str, Any]]:

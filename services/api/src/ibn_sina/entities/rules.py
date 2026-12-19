@@ -371,6 +371,7 @@ class UnitRelation:
     object: int
     relation_type: str
     confidence: float
+    unit: int = -1  # the sentence the relation was read from
 
 
 def extract_candidates(content: str, gazetteer: dict[str, str] | None = None) -> tuple[list[Unit], list[Candidate]]:
@@ -527,7 +528,7 @@ def extract_relations(content: str, unit_list: list[Unit], cands: list[Candidate
                         break
                     if cue.search(gap):
                         a, b = (oi, si) if invert else (si, oi)
-                        rels.append(UnitRelation(a, b, rtype, 0.8 if subj.method != "gazetteer" else 0.7))
+                        rels.append(UnitRelation(a, b, rtype, 0.8 if subj.method != "gazetteer" else 0.7, ui))
                         typed_pairs.add((min(si, oi), max(si, oi)))
                         break
                     # Only the nearest subject of a fitting type is tried for each cue.
@@ -537,7 +538,7 @@ def extract_relations(content: str, unit_list: list[Unit], cands: list[Candidate
                     subj = cands[si]
                     if subj.entity_type == ORGANIZATION and subj.end <= obj.start and \
                             ADDRESS_GAP.match(content[subj.end:obj.start]):
-                        rels.append(UnitRelation(si, oi, "located_in", 0.6))
+                        rels.append(UnitRelation(si, oi, "located_in", 0.6, ui))
                         typed_pairs.add((min(si, oi), max(si, oi)))
                         break
         if co_mentions and 2 <= len(idxs) <= 6:
@@ -546,7 +547,7 @@ def extract_relations(content: str, unit_list: list[Unit], cands: list[Candidate
                     a, b = idxs[x], idxs[y]
                     if (a, b) in typed_pairs or fold(cands[a].name) == fold(cands[b].name):
                         continue
-                    rels.append(UnitRelation(a, b, CO_MENTION, 0.3))
+                    rels.append(UnitRelation(a, b, CO_MENTION, 0.3, ui))
         for i in idxs:
             if cands[i].entity_type == VESSEL:
                 last_vessel = i

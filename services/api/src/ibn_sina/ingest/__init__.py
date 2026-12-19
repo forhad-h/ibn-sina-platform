@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from ibn_sina.embeddings import Embedder
@@ -24,6 +25,8 @@ class Ingestor:
     def __init__(self, store: Store, embedder: Embedder, chunk_tokens: int = 220, overlap_tokens: int = 40):
         self.store, self.embedder = store, embedder
         self.chunk_tokens, self.overlap_tokens = chunk_tokens, overlap_tokens
+        # Called with each newly stored document's ID (entity extraction hooks in here).
+        self.listeners: list[Callable[[str], None]] = []
 
     def ingest_bytes(self, filename: str, data: bytes, mime_type: str | None = None,
                      source: str = "user-upload", title: str | None = None,
@@ -50,7 +53,10 @@ class Ingestor:
                   token_count=s.token_count, metadata=s.metadata, embedding=v)
             for i, (s, v) in enumerate(zip(specs, vectors, strict=True))
         ]
-        return IngestResult(self.store.add_document(doc, chunks), created=True)
+        stored = self.store.add_document(doc, chunks)
+        for listener in self.listeners:
+            listener(stored.id)
+        return IngestResult(stored, created=True)
 
     def reindex(self, batch: int = 64) -> int:
         """Re-embed every chunk with the current embedder (after switching embedding models)."""
