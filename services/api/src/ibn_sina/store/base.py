@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
-from ibn_sina.models import Chunk, Document
+from ibn_sina.models import BriefingRecord, Chunk, Document, ScheduleRecord
 
 ANONYMOUS_USER = "00000000-0000-0000-0000-000000000000"
 
@@ -51,9 +52,11 @@ class Store(Protocol):
 
     def get_chunks(self, document_id: str) -> list[Chunk]: ...
 
-    def vector_search(self, embedding: list[float], limit: int) -> list[Hit]: ...
+    def vector_search(self, embedding: list[float], limit: int,
+                      document_ids: list[str] | None = None) -> list[Hit]:
+        """Nearest chunks by cosine similarity, optionally only from the given documents."""
 
-    def lexical_search(self, query: str, limit: int) -> list[Hit]: ...
+    def lexical_search(self, query: str, limit: int, document_ids: list[str] | None = None) -> list[Hit]: ...
 
     def create_conversation(self, title: str, user_id: str = ANONYMOUS_USER) -> str: ...
 
@@ -82,5 +85,34 @@ class Store(Protocol):
         """Change the vector column to a new embedder (all embeddings become NULL)."""
 
     def set_embeddings(self, pairs: list[tuple[str, list[float]]]) -> None: ...
+
+    # Briefings (Phase 4) ---------------------------------------------------
+    def add_briefing(self, record: BriefingRecord) -> BriefingRecord: ...
+
+    def get_briefing(self, briefing_id: str) -> BriefingRecord | None: ...
+
+    def list_briefings(self, limit: int = 100) -> list[BriefingRecord]: ...
+
+    def find_briefing_by_sha256(self, sha256: str) -> BriefingRecord | None: ...
+
+    def delete_briefing(self, briefing_id: str) -> bool: ...
+
+    def add_schedule(self, record: ScheduleRecord) -> ScheduleRecord: ...
+
+    def get_schedule(self, schedule_id: str) -> ScheduleRecord | None: ...
+
+    def list_schedules(self) -> list[ScheduleRecord]: ...
+
+    def update_schedule(self, schedule_id: str, *, enabled: bool | None = None,
+                        next_run_at: datetime | None = None) -> ScheduleRecord | None: ...
+
+    def delete_schedule(self, schedule_id: str) -> bool: ...
+
+    def claim_due_schedules(self, now: datetime, next_run: Any) -> list[ScheduleRecord]:
+        """Atomically take the enabled schedules due at ``now`` and move each one's ``next_run_at`` on to
+        ``next_run(schedule, now)``, so that concurrent schedulers never run the same occurrence twice."""
+
+    def record_schedule_run(self, schedule_id: str, ran_at: datetime, briefing_id: str | None,
+                            error: str | None) -> None: ...
 
     def close(self) -> None: ...

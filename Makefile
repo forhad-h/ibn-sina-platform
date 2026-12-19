@@ -3,7 +3,7 @@ VENV ?= .venv
 PY := $(VENV)/bin/python
 API := services/api
 
-.PHONY: help up down logs demo reindex dev install lint test test-pg eval
+.PHONY: help up down logs demo reindex dev install lint test test-pg eval eval-briefings brief
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -41,3 +41,10 @@ test-pg: ## Include Postgres integration tests against the compose database
 
 eval: ## Score the pipeline on eval/datasets/msma-qa.jsonl
 	$(VENV)/bin/ibn-sina eval --output eval/report.json
+
+eval-briefings: ## Score briefing generation on eval/datasets/msma-briefings.jsonl
+	$(VENV)/bin/ibn-sina eval-briefings --output eval/briefing-report.json
+
+brief: ## Generate a briefing from the running stack, e.g. make brief Q="Brief me on dark vessels"
+	docker compose exec api ibn-sina brief "$(Q)" --output /tmp/briefing.pdf && \
+	docker compose cp api:/tmp/briefing.pdf ./briefing.pdf && echo "wrote briefing.pdf"

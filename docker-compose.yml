@@ -1,4 +1,4 @@
-# Local stack for Phase 1: Postgres with pgvector + the Ibn Sina API and chat UI.
+# Local stack: Postgres with pgvector + the Ibn Sina API, chat UI and briefings.
 #   cp .env.example .env    # optional: choose embeddings / answer model
 #   docker compose up --build
 #   open http://localhost:8000
@@ -30,10 +30,13 @@ services:
       IBN_SINA_STORE: postgres
       IBN_SINA_DATABASE_URL: postgresql://ibnsina:ibnsina@db:5432/ibnsina
       IBN_SINA_OLLAMA_URL: ${IBN_SINA_OLLAMA_URL:-http://ollama:11434}
+      # Generate scheduled briefings from this process (one API container; see docs/phase-4.md).
+      IBN_SINA_SCHEDULER_ENABLED: ${IBN_SINA_SCHEDULER_ENABLED:-true}
     ports:
       - "8000:8000"
     volumes:
       - models:/models
+      - briefings:/data  # briefing PDFs and the development signing key
     depends_on:
       db:
         condition: service_healthy
@@ -50,4 +53,5 @@ services:
 volumes:
   pgdata:
   models:
+  briefings:
   ollama:

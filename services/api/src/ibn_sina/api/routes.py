@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 
 from ibn_sina import __version__
 from ibn_sina.api.schemas import (
@@ -45,8 +45,11 @@ def health(request: Request) -> dict:
 
 
 @router.post("/documents", response_model=list[UploadResult])
-async def upload_documents(request: Request, files: list[UploadFile] = File(...)) -> list[UploadResult]:
+async def upload_documents(request: Request, files: list[UploadFile] = File(...),
+                           classification: str = Form("UNCLASS", max_length=64)) -> list[UploadResult]:
+    """Index files. ``classification`` marks every file in the upload; briefings citing them inherit it."""
     s = _svc(request)
+    classification = classification.strip().upper() or "UNCLASS"
     limit = s.settings.max_upload_mb * 1024 * 1024
     results: list[UploadResult] = []
     for f in files:
@@ -57,7 +60,7 @@ async def upload_documents(request: Request, files: list[UploadFile] = File(...)
                                         error=f"File is larger than {s.settings.max_upload_mb} MB."))
             continue
         try:
-            res = s.ingestor.ingest_bytes(name, data, f.content_type)
+            res = s.ingestor.ingest_bytes(name, data, f.content_type, classification=classification)
         except UnsupportedFileType as exc:
             results.append(UploadResult(filename=name, created=False, error=str(exc)))
             continue

@@ -48,6 +48,15 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 50
 
+    # Briefings (Phase 4). Rendered files are kept under data_dir/briefings/YYYY/MM/.
+    data_dir: str = "data"
+    briefing_sign: bool = True  # certify each PDF with a digital signature
+    briefing_signing_key: str = ""  # PKCS#12 file; empty = self-signed development key under data_dir/signing
+    briefing_signing_password: str = ""
+    briefing_watermark: bool = True  # classification + "AI-GENERATED" watermark on PDF pages
+    scheduler_enabled: bool = False  # run due briefing schedules from the API process
+    scheduler_interval_seconds: int = Field(default=30, ge=5)
+
 
 @lru_cache
 def get_settings() -> Settings:

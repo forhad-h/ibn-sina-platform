@@ -1,0 +1,45 @@
+**{{ banner }}**
+
+# {{ b.title }}
+
+*{{ b.template_name }} · as of {{ b.as_of }}{% if b.horizon_days %} · horizon: next {{ b.horizon_days }} days{% endif %} · writer: {{ b.model_id }} · ID {{ b.id }}*
+
+> Every statement cites the source passages that support it ({{ b.verification.statements }} statements, {{ b.sources|length }} sources). Machine-generated from the documents provided; not reviewed by an analyst.
+{% for s in b.sections %}
+
+## {{ s.title }}
+
+{% if s.gap -%}
+_{{ s.gap }}_
+{%- elif s.style == "bullets" -%}
+{% for st in s.statements %}- {{ portion(st.classification) }} {{ st.text }}{{ md_cites(st) }}
+{% endfor -%}
+{%- else -%}
+{% for para in s.paragraphs() %}{{ portion(highest(para)) }} {% for st in para %}{{ st.text }}{{ md_cites(st) }}{{ " " if not loop.last }}{% endfor %}
+
+{% endfor -%}
+{%- endif %}
+{%- endfor %}
+{% if b.key_dates %}
+
+## Key Dates
+
+| Date | From the sources |
+|---|---|
+{% for kd in b.key_dates %}| {{ kd.date }}{% if kd.upcoming %} (upcoming){% endif %} | {{ kd.text | replace("|", "/") }}{{ md_cites(kd) }} |
+{% endfor %}
+{%- endif %}
+{% if b.gaps or b.deferred %}
+
+## Intelligence Gaps
+
+{% for s in b.gaps %}- {{ s.title }}: the documents provided do not cover this for {{ b.topic }}.
+{% endfor %}{% for d in b.deferred %}- {{ d }}: needs upstream data that is not connected yet.
+{% endfor %}
+{%- endif %}
+
+## Sources
+
+{% for src in b.sources %}{{ src.number }}. {{ portion(src.classification) }} **{{ src.document_title or src.filename or "Untitled" }}**{% if src.page %}, page {{ src.page }}{% endif %}{% if src.section and src.section != src.document_title %}, "{{ src.section }}"{% endif %}: "{{ src.snippet }}"
+{% endfor %}
+**{{ banner }}**

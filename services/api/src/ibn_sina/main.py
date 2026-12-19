@@ -9,7 +9,9 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ibn_sina import __version__
+from ibn_sina.api.briefings import router as briefing_router
 from ibn_sina.api.routes import router
+from ibn_sina.briefing.scheduler import BriefingScheduler
 from ibn_sina.config import Settings, get_settings
 from ibn_sina.services import Services, build_services
 
@@ -19,15 +21,23 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     async def lifespan(app: FastAPI):
         owned = services is None
         app.state.services = services or build_services(settings or get_settings())
+        scheduler = None
+        if app.state.services.settings.scheduler_enabled:
+            scheduler = BriefingScheduler(app.state.services.briefings,
+                                          app.state.services.settings.scheduler_interval_seconds)
+            scheduler.start()
         try:
             yield
         finally:
+            if scheduler is not None:
+                scheduler.stop()
             if owned:
                 app.state.services.close()
 
     app = FastAPI(title="Ibn Sina", version=__version__, lifespan=lifespan,
-                  description="Document Q&A with citations (Phase 1 of the Ibn Sina platform).")
+                  description="Document Q&A with citations and automated intelligence briefings.")
     app.include_router(router)
+    app.include_router(briefing_router)
 
     index_html = resources.files("ibn_sina.web").joinpath("index.html").read_text()
 

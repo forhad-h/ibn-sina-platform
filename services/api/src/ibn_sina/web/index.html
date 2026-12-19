@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ibn Sina · Document Q&amp;A</title>
+<title>Ibn Sina · Document Q&amp;A and briefings</title>
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --text: #17202a; --muted: #5d6b7a; --border: #dde2e8;
@@ -49,6 +49,25 @@
   .source .where { color: var(--muted); font-size: 12px; }
   .source .text { white-space: pre-wrap; margin-top: 6px; max-height: 220px; overflow: auto; }
   .empty { color: var(--muted); font-size: 14px; }
+  .tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); background: var(--panel); }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; color: var(--muted); cursor: pointer; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  #chat[hidden], #briefings[hidden], #sources-panel[hidden], #verify-panel[hidden] { display: none; }
+  #briefings { padding: 20px; overflow: auto; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin: 0 auto 16px; max-width: 820px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; font-size: 14px; }
+  .row label { color: var(--muted); font-size: 13px; }
+  input[type=text], input[type=number], select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+  input.wide { flex: 1; min-width: 260px; }
+  button.small { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 3px 9px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+  a.small { font-size: 13px; color: var(--accent); }
+  .brief { border-top: 1px solid var(--border); padding: 10px 0; font-size: 14px; }
+  .brief .t { font-weight: 600; }
+  .brief .where { color: var(--muted); font-size: 12px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px; color: #fff; background: #007a33; margin-right: 6px; }
+  .status { font-size: 13px; color: var(--muted); min-height: 1.2em; white-space: pre-line; }
+  .ok { color: #1a7f37; } .bad { color: #c8102e; }
+  #docs input[type=checkbox] { margin-right: 6px; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #chat { height: 70vh; } }
 </style>
 </head>
@@ -60,19 +79,60 @@
     <label class="drop" id="drop">Drop PDF, TXT, Markdown or HTML files here, or click to choose
       <input type="file" id="file" multiple accept=".pdf,.txt,.md,.markdown,.html,.htm" hidden>
     </label>
+    <div class="row" style="margin:0 0 8px"><label for="upload-class">Mark uploads as</label>
+      <select id="upload-class"><option>UNCLASS</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option>TOP SECRET</option></select></div>
     <div id="upload-status"></div>
     <ul id="docs"></ul>
   </aside>
-  <section id="chat">
+  <section style="display:flex;flex-direction:column;overflow:hidden">
+  <nav class="tabs"><button id="tab-chat" class="on" type="button">Ask</button><button id="tab-brief" type="button">Briefings</button></nav>
+  <section id="chat" style="flex:1;min-height:0">
     <div id="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
       <textarea id="q" placeholder="Ask about your documents…" required></textarea>
       <button class="primary" id="send">Ask</button>
     </form>
   </section>
+  <section id="briefings" hidden>
+    <div class="panel">
+      <h2>New briefing</h2>
+      <form id="brief-form" style="display:block;padding:0;border:0;background:none">
+        <div class="row"><input class="wide" type="text" id="brief-text" placeholder="Brief me on GNSS spoofing in the strait for the next 30 days" required>
+          <button class="primary" id="brief-go" style="padding:7px 16px">Generate</button></div>
+        <div class="row">
+          <label>Template</label><select id="brief-template"><option value="">from the request</option></select>
+          <label>Horizon (days)</label><input type="number" id="brief-days" min="1" max="3660" style="width:80px">
+          <label>At least</label><select id="brief-class"><option value="">UNCLASS</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option>TOP SECRET</option></select>
+          <label><input type="checkbox" id="brief-scope"> only the ticked documents</label>
+        </div>
+      </form>
+      <div class="status" id="brief-status"></div>
+    </div>
+    <div class="panel"><h2>Briefings</h2><div id="brief-list"><p class="empty">No briefings yet.</p></div></div>
+    <div class="panel">
+      <h2>Schedules (UTC)</h2>
+      <form id="sched-form" style="display:block;padding:0;border:0;background:none">
+        <div class="row"><input type="text" id="sched-name" placeholder="Name" style="width:160px">
+          <input type="text" id="sched-cron" placeholder="0 6 * * *" required style="width:120px" title="minute hour day month weekday, or @daily / @weekly">
+          <input class="wide" type="text" id="sched-text" placeholder="Daily brief on dark vessels" required>
+          <button class="small" id="sched-go">Add</button></div>
+      </form>
+      <div class="status" id="sched-status"></div>
+      <div id="sched-list"></div>
+    </div>
+  </section>
+  </section>
   <aside id="sources">
-    <h2>Sources</h2>
-    <div id="source-list"><p class="empty">Sources for the latest answer appear here.</p></div>
+    <div id="sources-panel">
+      <h2>Sources</h2>
+      <div id="source-list"><p class="empty">Sources for the latest answer appear here.</p></div>
+    </div>
+    <div id="verify-panel" hidden>
+      <h2>Verify a briefing</h2>
+      <p class="empty" style="font-size:13px">Check that a briefing file came from this system and has not been changed since.</p>
+      <label class="drop">Choose a briefing PDF<input type="file" id="verify-file" accept=".pdf,.html" hidden></label>
+      <div class="status" id="verify-status"></div>
+    </div>
   </aside>
 </main>
 <script>
@@ -112,7 +172,8 @@ async function loadDocs() {
   if (!docs.length) { list.append(el("li", { class: "empty" }, "No documents yet.")); return; }
   for (const d of docs) {
     list.append(el("li", {},
-      el("span", {}, d.title, el("small", {}, `${d.chunk_count} chunks · ${d.metadata.filename || d.mime_type}`)),
+      el("span", {}, el("input", { type: "checkbox", class: "doc-pick", value: d.id, title: "Use in briefings" }), d.title,
+        el("small", {}, `${d.classification} · ${d.chunk_count} chunks · ${d.metadata.filename || d.mime_type}`)),
       el("button", { title: "Remove", onclick: async () => { if (confirm(`Remove “${d.title}”?`)) { await api(`/api/documents/${d.id}`, { method: "DELETE" }); loadDocs(); } } }, "✕")));
   }
 }
@@ -121,6 +182,7 @@ async function upload(files) {
   if (!files.length) return;
   const fd = new FormData();
   for (const f of files) fd.append("files", f);
+  fd.append("classification", $("#upload-class").value);
   $("#upload-status").textContent = `Indexing ${files.length} file(s)…`;
   try {
     const results = await api("/api/documents", { method: "POST", body: fd });
@@ -195,7 +257,114 @@ drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.ad
 drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]); });
 
-loadMeta(); loadDocs();
+// Briefings -------------------------------------------------------------------------------------------
+const COLORS = { UNCLASS: "#007a33", CUI: "#502b85", CONFIDENTIAL: "#0033a0", SECRET: "#c8102e", "TOP SECRET": "#ff8c00" };
+const badge = (c) => { const b = el("span", { class: "badge" }, c === "UNCLASS" ? "UNCLASSIFIED" : c); b.style.background = COLORS[c] || "#444"; return b; };
+
+function showTab(which) {
+  const brief = which === "brief";
+  $("#tab-chat").classList.toggle("on", !brief); $("#tab-brief").classList.toggle("on", brief);
+  $("#chat").hidden = brief; $("#briefings").hidden = !brief;
+  $("#sources-panel").hidden = brief; $("#verify-panel").hidden = !brief;
+  if (brief) { loadBriefings(); loadSchedules(); }
+}
+$("#tab-chat").addEventListener("click", () => showTab("chat"));
+$("#tab-brief").addEventListener("click", () => showTab("brief"));
+
+async function loadTemplates() {
+  for (const t of await api("/api/briefing-templates")) $("#brief-template").append(el("option", { value: t.key }, t.name));
+}
+
+function briefingBody(text) {
+  const body = { request: text };
+  if ($("#brief-template").value) body.template = $("#brief-template").value;
+  if ($("#brief-days").value) body.horizon_days = Number($("#brief-days").value);
+  if ($("#brief-class").value) body.classification = $("#brief-class").value;
+  if ($("#brief-scope").checked) body.document_ids = [...document.querySelectorAll(".doc-pick:checked")].map(c => c.value);
+  return body;
+}
+
+async function loadBriefings() {
+  const list = await api("/api/briefings");
+  const box = $("#brief-list");
+  box.replaceChildren();
+  if (!list.length) { box.append(el("p", { class: "empty" }, "No briefings yet.")); return; }
+  for (const b of list) {
+    const when = new Date(b.created_at).toLocaleString();
+    const gaps = b.gaps.length ? ` · not covered: ${b.gaps.join(", ")}` : "";
+    box.append(el("div", { class: "brief" },
+      el("div", { class: "t" }, badge(b.classification), b.title),
+      el("div", { class: "where" }, `${when} · ${b.statements} cited statements from ${b.sources} sources · ${b.generated_by_model}${b.signed ? " · signed" : ""}${gaps}`),
+      el("div", { class: "row" },
+        el("a", { class: "small", href: `/api/briefings/${b.id}/html`, target: "_blank", rel: "noopener" }, "Open"),
+        el("a", { class: "small", href: `/api/briefings/${b.id}/file` }, `Download ${b.format.toUpperCase()}`),
+        el("a", { class: "small", href: `/api/briefings/${b.id}/markdown`, target: "_blank", rel: "noopener" }, "Markdown"),
+        el("button", { class: "small", type: "button", onclick: async () => { if (confirm(`Delete “${b.title}”?`)) { await api(`/api/briefings/${b.id}`, { method: "DELETE" }); loadBriefings(); } } }, "Delete"))));
+  }
+}
+
+$("#brief-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("#brief-text").value.trim();
+  if (!text) return;
+  $("#brief-go").disabled = true; $("#brief-status").textContent = "Reading the documents and writing the briefing…";
+  try {
+    const b = await api("/api/briefings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(briefingBody(text)) });
+    $("#brief-status").textContent = `Done: ${b.statements} cited statements from ${b.sources} sources in ${(b.latency_ms / 1000).toFixed(1)} s.`;
+    loadBriefings();
+  } catch (e) { $("#brief-status").textContent = e.message; }
+  finally { $("#brief-go").disabled = false; }
+});
+
+async function loadSchedules() {
+  const list = await api("/api/briefing-schedules");
+  const box = $("#sched-list");
+  box.replaceChildren();
+  for (const s of list) {
+    const last = s.last_run_at ? `last run ${new Date(s.last_run_at).toLocaleString()}${s.last_error ? ` (failed: ${s.last_error})` : ""}` : "not run yet";
+    box.append(el("div", { class: "brief" },
+      el("div", { class: "t" }, `${s.name} · ${s.cron}`),
+      el("div", { class: "where" }, `${s.request.topic} · ${s.enabled ? `next ${new Date(s.next_run_at).toLocaleString()}` : "paused"} · ${last}`),
+      el("div", { class: "row" },
+        el("button", { class: "small", type: "button", onclick: async () => { await api(`/api/briefing-schedules/${s.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !s.enabled }) }); loadSchedules(); } }, s.enabled ? "Pause" : "Resume"),
+        el("button", { class: "small", type: "button", onclick: async () => {
+          $("#sched-status").textContent = `Running “${s.name}”…`;
+          try { await api(`/api/briefing-schedules/${s.id}/run`, { method: "POST" }); $("#sched-status").textContent = ""; }
+          catch (e) { $("#sched-status").textContent = e.message; }
+          loadSchedules(); loadBriefings(); } }, "Run now"),
+        el("button", { class: "small", type: "button", onclick: async () => { if (confirm(`Delete schedule “${s.name}”?`)) { await api(`/api/briefing-schedules/${s.id}`, { method: "DELETE" }); loadSchedules(); } } }, "Delete"))));
+  }
+}
+
+$("#sched-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/briefing-schedules", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("#sched-name").value, cron: $("#sched-cron").value, briefing: { request: $("#sched-text").value } }) });
+    $("#sched-status").textContent = ""; $("#sched-form").reset(); loadSchedules();
+  } catch (e) { $("#sched-status").textContent = e.message; }
+});
+
+$("#verify-file").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const fd = new FormData(); fd.append("file", f);
+  const out = $("#verify-status");
+  out.textContent = "Checking…";
+  try {
+    const v = await api("/api/briefings/verify", { method: "POST", body: fd });
+    const lines = [];
+    if (v.authentic) lines.push(el("div", { class: "ok" }, "✓ Authentic: produced here and unchanged."));
+    else lines.push(el("div", { class: "bad" }, "✗ Not verified: this file was not produced here, or it was changed after signing."));
+    if (v.title) lines.push(el("div", {}, `${v.title} (${new Date(v.created_at).toLocaleString()})`));
+    const sig = v.signature;
+    lines.push(el("div", {}, sig.signed ? `Signature: ${sig.authentic ? "valid" : "invalid or changed"}${sig.signer ? ` · ${sig.signer}` : ""}` : "No digital signature."));
+    lines.push(el("div", { class: "where" }, `SHA-256 ${v.sha256}`));
+    out.replaceChildren(...lines);
+  } catch (err) { out.textContent = err.message; }
+});
+
+loadMeta(); loadDocs(); loadTemplates();
 </script>
 </body>
 </html>

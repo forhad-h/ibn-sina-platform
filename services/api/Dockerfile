@@ -1,11 +1,16 @@
-# Ibn Sina API + chat UI. Build from the repository root:
+# Ibn Sina API, chat UI and briefings. Build from the repository root:
 #   docker build -f services/api/Dockerfile -t ibn-sina-api .
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    FASTEMBED_CACHE_PATH=/models
+    FASTEMBED_CACHE_PATH=/models \
+    IBN_SINA_DATA_DIR=/data
+
+# Pango and a font for PDF briefings (WeasyPrint).
+RUN apt-get update && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY services/api/pyproject.toml services/api/README.md ./
@@ -16,7 +21,8 @@ RUN pip install ".[local]"
 COPY samples ./samples
 COPY eval ./eval
 
-RUN useradd --create-home --uid 1000 ibnsina && mkdir -p /models && chown ibnsina /models
+RUN useradd --create-home --uid 1000 ibnsina && mkdir -p /models /data && chown ibnsina /models /data
+VOLUME /data
 USER ibnsina
 
 EXPOSE 8000

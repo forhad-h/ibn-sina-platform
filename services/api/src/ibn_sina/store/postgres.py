@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from ibn_sina.models import Chunk, Document
+from ibn_sina.models import BriefingRecord, Chunk, Document, ScheduleRecord
 from ibn_sina.store.base import ANONYMOUS_USER, EmbeddingMismatch, Hit, StoredMessage
 from ibn_sina.text import STOPWORDS, tokenize
 
@@ -174,27 +174,44 @@ class PgStore:
         return [_chunk(r) for r in rows]
 
     # Retrieval -------------------------------------------------------------
-    def vector_search(self, embedding: list[float], limit: int) -> list[Hit]:
+    def vector_search(self, embedding: list[float], limit: int,
+                      document_ids: list[str] | None = None) -> list[Hit]:
+        vec = _vec(embedding)
         with self._pool.connection() as conn:
-            conn.execute(f"SET LOCAL hnsw.ef_search = {max(40, int(limit) * 2)}")
-            rows = conn.execute(
-                f"SELECT {_CHUNK_COLS}, d.title, 1 - (c.embedding <=> %s) AS score "
-                "FROM document_chunks c JOIN documents d ON d.id = c.document_id "
-                "WHERE c.embedding IS NOT NULL ORDER BY c.embedding <=> %s LIMIT %s",
-                (_vec(embedding), _vec(embedding), limit),
-            ).fetchall()
+            if document_ids is None:
+                conn.execute(f"SET LOCAL hnsw.ef_search = {max(40, int(limit) * 2)}")
+                rows = conn.execute(
+                    f"SELECT {_CHUNK_COLS}, d.title, 1 - (c.embedding <=> %s) AS score "
+                    "FROM document_chunks c JOIN documents d ON d.id = c.document_id "
+                    "WHERE c.embedding IS NOT NULL ORDER BY c.embedding <=> %s LIMIT %s",
+                    (vec, vec, limit),
+                ).fetchall()
+            else:
+                # Scoped search (a briefing over chosen documents): an exact scan of those documents'
+                # chunks. Filtering an HNSW scan afterwards could return fewer than ``limit`` rows.
+                rows = conn.execute(
+                    f"SELECT {_CHUNK_COLS}, d.title, 1 - (c.embedding <=> %s) AS score "
+                    "FROM document_chunks c JOIN documents d ON d.id = c.document_id "
+                    "WHERE c.embedding IS NOT NULL AND c.document_id = ANY(%s::uuid[]) "
+                    "ORDER BY score DESC LIMIT %s",
+                    (vec, _uuids(document_ids), limit),
+                ).fetchall()
         return [Hit(_chunk(r), r["title"] or "", float(r["score"])) for r in rows]
 
-    def lexical_search(self, query: str, limit: int) -> list[Hit]:
+    def lexical_search(self, query: str, limit: int, document_ids: list[str] | None = None) -> list[Hit]:
         tsq = or_tsquery(query)
         if not tsq:
             return []
+        scope, params = "", [tsq]
+        if document_ids is not None:
+            scope = "AND c.document_id = ANY(%s::uuid[]) "
+            params.append(_uuids(document_ids))
         with self._pool.connection() as conn:
             rows = conn.execute(
                 f"SELECT {_CHUNK_COLS}, d.title, ts_rank_cd(c.content_tsv, q, 1) AS score "
                 "FROM document_chunks c JOIN documents d ON d.id = c.document_id, "
-                "to_tsquery('english', %s) q WHERE c.content_tsv @@ q ORDER BY score DESC LIMIT %s",
-                (tsq, limit),
+                f"to_tsquery('english', %s) q WHERE c.content_tsv @@ q {scope}ORDER BY score DESC LIMIT %s",
+                (*params, limit),
             ).fetchall()
         return [Hit(_chunk(r), r["title"] or "", float(r["score"])) for r in rows]
 
@@ -249,6 +266,106 @@ class PgStore:
             ).fetchone()
         return row["id"]
 
+    # Briefings ---------------------------------------------------------------
+    def add_briefing(self, record: BriefingRecord) -> BriefingRecord:
+        with self._pool.connection() as conn:
+            conn.execute(
+                "INSERT INTO briefings (id, title, topic, classification, template, format, generated_by_model, "
+                "request, content, sources, file_path, sha256, signature, schedule_id, latency_ms, created_at, "
+                "generated_by) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (record.id, record.title, record.topic, record.classification, record.template, record.format,
+                 record.generated_by_model, Jsonb(record.request), Jsonb(record.content), Jsonb(record.sources),
+                 record.file_path, record.sha256, Jsonb(record.signature) if record.signature else None,
+                 record.schedule_id, record.latency_ms, record.created_at, ANONYMOUS_USER),
+            )
+        return record
+
+    def _one_briefing(self, where: str, value: str) -> BriefingRecord | None:
+        try:
+            with self._pool.connection() as conn:
+                row = conn.execute(f"SELECT {_BRIEFING_COLS} FROM briefings WHERE {where} = %s", (value,)).fetchone()
+        except psycopg.errors.InvalidTextRepresentation:
+            return None
+        return _briefing(row) if row else None
+
+    def get_briefing(self, briefing_id: str) -> BriefingRecord | None:
+        return self._one_briefing("id", briefing_id)
+
+    def find_briefing_by_sha256(self, sha256: str) -> BriefingRecord | None:
+        return self._one_briefing("sha256", sha256)
+
+    def list_briefings(self, limit: int = 100) -> list[BriefingRecord]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"SELECT {_BRIEFING_COLS} FROM briefings ORDER BY created_at DESC LIMIT %s", (limit,)
+            ).fetchall()
+        return [_briefing(r) for r in rows]
+
+    def delete_briefing(self, briefing_id: str) -> bool:
+        with self._pool.connection() as conn:
+            return conn.execute("DELETE FROM briefings WHERE id = %s", (briefing_id,)).rowcount > 0
+
+    def add_schedule(self, record: ScheduleRecord) -> ScheduleRecord:
+        with self._pool.connection() as conn:
+            conn.execute(
+                "INSERT INTO briefing_schedules (id, name, cron, request, enabled, next_run_at, created_at) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                (record.id, record.name, record.cron, Jsonb(record.request), record.enabled, record.next_run_at,
+                 record.created_at),
+            )
+        return record
+
+    def get_schedule(self, schedule_id: str) -> ScheduleRecord | None:
+        try:
+            with self._pool.connection() as conn:
+                row = conn.execute(
+                    f"SELECT {_SCHEDULE_COLS} FROM briefing_schedules WHERE id = %s", (schedule_id,)
+                ).fetchone()
+        except psycopg.errors.InvalidTextRepresentation:
+            return None
+        return _schedule(row) if row else None
+
+    def list_schedules(self) -> list[ScheduleRecord]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(f"SELECT {_SCHEDULE_COLS} FROM briefing_schedules ORDER BY created_at").fetchall()
+        return [_schedule(r) for r in rows]
+
+    def update_schedule(self, schedule_id, *, enabled=None, next_run_at=None) -> ScheduleRecord | None:
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                "UPDATE briefing_schedules SET enabled = COALESCE(%s, enabled), "
+                f"next_run_at = COALESCE(%s, next_run_at) WHERE id = %s RETURNING {_SCHEDULE_COLS}",
+                (enabled, next_run_at, schedule_id),
+            ).fetchone()
+        return _schedule(row) if row else None
+
+    def delete_schedule(self, schedule_id: str) -> bool:
+        with self._pool.connection() as conn:
+            return conn.execute("DELETE FROM briefing_schedules WHERE id = %s", (schedule_id,)).rowcount > 0
+
+    def claim_due_schedules(self, now, next_run) -> list[ScheduleRecord]:
+        with self._pool.connection() as conn, conn.transaction():
+            rows = conn.execute(
+                f"SELECT {_SCHEDULE_COLS} FROM briefing_schedules WHERE enabled AND next_run_at <= %s "
+                "ORDER BY next_run_at FOR UPDATE SKIP LOCKED",
+                (now,),
+            ).fetchall()
+            claimed = [_schedule(r) for r in rows]
+            for s in claimed:
+                conn.execute(
+                    "UPDATE briefing_schedules SET next_run_at = %s, last_run_at = %s WHERE id = %s",
+                    (next_run(s, now), now, s.id),
+                )
+        return claimed
+
+    def record_schedule_run(self, schedule_id, ran_at, briefing_id, error) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(
+                "UPDATE briefing_schedules SET last_run_at = %s, last_briefing_id = %s, last_error = %s "
+                "WHERE id = %s",
+                (ran_at, briefing_id, error, schedule_id),
+            )
+
     # Re-embedding ----------------------------------------------------------
     def iter_chunks(self) -> list[Chunk]:
         with self._pool.connection() as conn:
@@ -265,6 +382,46 @@ class PgStore:
                 "UPDATE document_chunks SET embedding = %s WHERE id = %s", [(_vec(e), cid) for cid, e in pairs]
             )
             self._ensure_hnsw(conn)
+
+
+_BRIEFING_COLS = (
+    "id::text, title, topic, classification, template, format, generated_by_model, request, content, sources, "
+    "file_path, sha256, signature, schedule_id::text, latency_ms, created_at"
+)
+_SCHEDULE_COLS = (
+    "id::text, name, cron, request, enabled, next_run_at, last_run_at, last_briefing_id::text, last_error, created_at"
+)
+
+
+def _briefing(row: dict) -> BriefingRecord:
+    return BriefingRecord(
+        id=row["id"], title=row["title"], topic=row["topic"], classification=row["classification"],
+        template=row["template"] or "", format=row["format"], generated_by_model=row["generated_by_model"] or "",
+        request=row["request"] or {}, content=row["content"] or {}, sources=row["sources"] or [],
+        file_path=row["file_path"], sha256=row["sha256"], signature=row["signature"],
+        schedule_id=row["schedule_id"], latency_ms=row["latency_ms"], created_at=row["created_at"],
+    )
+
+
+def _schedule(row: dict) -> ScheduleRecord:
+    return ScheduleRecord(
+        id=row["id"], name=row["name"], cron=row["cron"], request=row["request"] or {},
+        next_run_at=row["next_run_at"], enabled=row["enabled"], last_run_at=row["last_run_at"],
+        last_briefing_id=row["last_briefing_id"], last_error=row["last_error"], created_at=row["created_at"],
+    )
+
+
+def _uuids(ids: list[str]) -> list[str]:
+    """Keep only well-formed UUIDs, so a bad ID narrows the scope instead of failing the query."""
+    import uuid
+
+    out = []
+    for i in ids:
+        try:
+            out.append(str(uuid.UUID(str(i))))
+        except ValueError:
+            continue
+    return out
 
 
 def _vec(embedding: list[float] | None) -> Any:

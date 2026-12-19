@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ b.title }}</title>
+<meta name="author" content="Ibn Sina">
+<meta name="generator" content="Ibn Sina {{ version }} ({{ b.model_id }})">
+<meta name="description" content="{{ banner }} briefing on {{ b.topic }}">
+<meta name="keywords" content="{{ banner }}, briefing, {{ b.template }}">
+<meta name="dcterms.created" content="{{ b.created_at }}">
+<style>
+  @page {
+    size: A4;
+    margin: 24mm 18mm 22mm 18mm;
+    @top-center { content: "{{ banner }}"; color: {{ color }}; font: 700 10pt "DejaVu Sans", sans-serif; letter-spacing: .08em; }
+    @bottom-center { content: "{{ banner }}"; color: {{ color }}; font: 700 10pt "DejaVu Sans", sans-serif; letter-spacing: .08em; }
+    @bottom-left { content: "Briefing {{ b.id[:8] }} · {{ b.as_of }}"; color: #5d6b7a; font: 8pt "DejaVu Sans", sans-serif; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); color: #5d6b7a; font: 8pt "DejaVu Sans", sans-serif; }
+  }
+  :root { --text: #17202a; --muted: #5d6b7a; --border: #dde2e8; --accent: #1f5fbf; --soft: #f3f6fa; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.5 "DejaVu Sans", system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); margin: 0; }
+  .page { max-width: 820px; margin: 0 auto; padding: 24px; }
+  @media print { .page { max-width: none; padding: 0; } .screen-only { display: none; } }
+  .banner { background: {{ color }}; color: #fff; text-align: center; font-weight: 700; letter-spacing: .08em; padding: 4px; font-size: 10pt; }
+  @media print { .banner { display: none; } }
+  header.cover { border-bottom: 2px solid var(--text); padding-bottom: 10px; margin-bottom: 16px; }
+  .kicker { text-transform: uppercase; letter-spacing: .06em; font-size: 8.5pt; color: var(--muted); margin: 14px 0 2px; }
+  h1 { font-size: 20pt; line-height: 1.2; margin: 0 0 8px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 9pt; color: var(--muted); }
+  .meta b { color: var(--text); font-weight: 600; }
+  .verify { margin-top: 10px; padding: 8px 10px; background: var(--soft); border-left: 3px solid var(--accent); font-size: 9pt; }
+  h2 { font-size: 13pt; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--border); page-break-after: avoid; }
+  h2 .pm, .pm { color: var(--muted); font-weight: 600; font-size: 9pt; }
+  p, li { margin: 0 0 6px; }
+  ul.claims { padding-left: 18px; margin: 0; }
+  a.cite { color: var(--accent); text-decoration: none; font-size: 8pt; font-weight: 700; vertical-align: super; line-height: 0; }
+  .gap { color: var(--muted); font-style: italic; }
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 4px 0 8px; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { display: inline-block; font-size: 7.5pt; font-weight: 700; padding: 0 5px; border-radius: 3px; background: #e6eefb; color: var(--accent); }
+  figure { margin: 8px 0 12px; page-break-inside: avoid; }
+  figure img { max-width: 100%; }
+  figcaption { font-size: 8.5pt; color: var(--muted); }
+  ol.sources { padding-left: 0; list-style: none; font-size: 8.5pt; }
+  ol.sources li { margin-bottom: 6px; page-break-inside: avoid; }
+  ol.sources .n { font-weight: 700; color: var(--accent); }
+  ol.sources q { color: var(--muted); }
+  .appendix { font-size: 8.5pt; color: var(--muted); }
+  .watermark { display: none; }
+  @media print {
+    .watermark { display: block; position: fixed; top: 42%; left: -10%; width: 120%; text-align: center;
+                 transform: rotate(-35deg); font: 700 34pt "DejaVu Sans", sans-serif; color: rgba(31, 95, 191, .07);
+                 letter-spacing: .12em; z-index: -1; }
+  }
+</style>
+</head>
+<body>
+{% if watermark %}<div class="watermark">{{ watermark }}</div>{% endif %}
+<div class="banner">{{ banner }}</div>
+<div class="page">
+<header class="cover">
+  <div class="kicker">{{ b.template_name }}</div>
+  <h1>{{ b.title }}</h1>
+  <div class="meta">
+    <span><b>Classification</b> {{ banner }}</span>
+    <span><b>As of</b> {{ b.as_of }}</span>
+    {% if b.horizon_days %}<span><b>Horizon</b> next {{ b.horizon_days }} days</span>{% endif %}
+    <span><b>Generated</b> {{ b.created_at[:16].replace("T", " ") }}Z</span>
+    <span><b>Writer</b> {{ b.model_id }}</span>
+    <span><b>ID</b> {{ b.id }}</span>
+  </div>
+  <div class="verify">
+    Every statement below cites the source passages that support it ({{ b.verification.statements }} statements,
+    {{ b.sources|length }} sources).{% if b.verification.removed_uncited %} {{ b.verification.removed_uncited }}
+    uncited sentence{{ "s" if b.verification.removed_uncited != 1 }} from the writer {{ "were" if b.verification.removed_uncited != 1 else "was" }} removed.{% endif %}
+    {% if b.verification.weak_support %} {{ b.verification.weak_support }} statement{{ "s" if b.verification.weak_support != 1 }} paraphrase{{ "" if b.verification.weak_support != 1 else "s" }} {{ "their" if b.verification.weak_support != 1 else "its" }} source loosely; check {{ "them" if b.verification.weak_support != 1 else "it" }} against the cited passage.{% endif %}
+    This is machine-generated analysis from the documents provided; it has not been reviewed by an analyst.
+  </div>
+</header>
+
+{% for s in b.sections %}
+<section id="{{ s.key }}">
+  <h2>{% if not s.gap %}<span class="pm">{{ portion(s.classification) }}</span> {% endif %}{{ s.title }}</h2>
+  {% if s.gap %}
+    <p class="gap">{{ s.gap }}</p>
+  {% elif s.style == "bullets" %}
+    <ul class="claims">
+    {% for st in s.statements %}
+      <li><span class="pm">{{ portion(st.classification) }}</span> {{ st.text }}{{ cites(st) }}</li>
+    {% endfor %}
+    </ul>
+  {% else %}
+    {% for para in s.paragraphs() %}
+      <p><span class="pm">{{ portion(highest(para)) }}</span> {% for st in para %}{{ st.text }}{{ cites(st) }} {% endfor %}</p>
+    {% endfor %}
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if b.key_dates %}
+<section id="key-dates">
+  <h2>Key Dates</h2>
+  <table>
+    <tr><th style="width: 18%">Date</th><th>From the sources</th></tr>
+    {% for kd in b.key_dates %}
+    <tr><td>{{ kd.date }}{% if kd.upcoming %} <span class="tag">{{ "IN HORIZON" if b.horizon_days else "UPCOMING" }}</span>{% endif %}</td>
+        <td>{{ kd.text }}{{ cites(kd) }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+{% endif %}
+
+{% if b.figures %}
+<section id="figures">
+  <h2>Figures</h2>
+  {% for f in b.figures %}
+  <figure>
+    <img alt="{{ f.title }}" src="data:image/svg+xml;base64,{{ svg64(f.svg) }}">
+    <figcaption><b>{{ f.title }}.</b> {{ f.caption }}</figcaption>
+  </figure>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if b.gaps or b.deferred %}
+<section id="gaps">
+  <h2>Intelligence Gaps</h2>
+  <ul class="claims">
+    {% for s in b.gaps %}<li>{{ s.title }}: the documents provided do not cover this for {{ b.topic }}.</li>{% endfor %}
+    {% for d in b.deferred %}<li>{{ d }}: needs upstream data that is not connected yet.</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section id="sources">
+  <h2>Sources</h2>
+  <ol class="sources">
+    {% for src in b.sources %}
+    <li id="src-{{ src.number }}"><span class="n">[{{ src.number }}]</span>
+      <span class="pm">{{ portion(src.classification) }}</span>
+      <b>{{ src.document_title or src.filename or "Untitled" }}</b>{% if src.filename %} ({{ src.filename }}){% endif %}{% if src.page %}, page {{ src.page }}{% endif %}{% if src.section and src.section != src.document_title %}, “{{ src.section }}”{% endif %}.
+      <br><q>{{ src.snippet }}</q>
+      <span class="screen-only"> · <a href="{{ chunk_url(src) }}">open passage</a></span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="appendix">
+  <h2>Handling</h2>
+  <p>Classified {{ banner }} because that is the highest marking among the cited sources{% if requested %} or the level requested{% endif %}.
+  Portion marks show the highest marking of the sources each paragraph cites.
+  {% if signed %}The PDF is certified with a digital signature that any later change invalidates; check a copy with
+  <code>POST /api/briefings/verify</code> or in a PDF reader's signature panel.{% endif %}</p>
+</section>
+</div>
+<div class="banner">{{ banner }}</div>
+</body>
+</html>

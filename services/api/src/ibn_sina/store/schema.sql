@@ -1,4 +1,4 @@
--- Ibn Sina Phase 1 schema (subset of README section 8).
+-- Ibn Sina schema (subset of README section 8: Phase 1 corpus and chat, Phase 4 briefings).
 -- Applied idempotently at startup. {dimensions} is filled in from the configured embedder.
 -- Differences from the design spec, on purpose for Phase 1:
 --   * plain Postgres tables (TimescaleDB hypertables for messages arrive with the upstream data lake);
@@ -77,3 +77,42 @@ CREATE TABLE IF NOT EXISTS eval_runs (
   metrics JSONB,
   results_url TEXT
 );
+
+-- Phase 4: generated briefings (README section 8) plus the structured content they were rendered from,
+-- the request that produced them, and the integrity record of the signed PDF.
+CREATE TABLE IF NOT EXISTS briefings (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  title TEXT NOT NULL,
+  classification TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  format TEXT NOT NULL,
+  file_path TEXT,
+  generated_by_model TEXT,
+  sources JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  generated_by UUID
+);
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS template TEXT;
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS request JSONB;
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS content JSONB;
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS sha256 TEXT;
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS signature JSONB;
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS schedule_id UUID;
+ALTER TABLE briefings ADD COLUMN IF NOT EXISTS latency_ms INTEGER;
+CREATE INDEX IF NOT EXISTS briefings_created ON briefings (created_at DESC);
+CREATE INDEX IF NOT EXISTS briefings_sha256 ON briefings (sha256);
+
+-- Phase 4: recurring briefings ("daily contested-strait brief at 0600Z"). Cron times are UTC.
+CREATE TABLE IF NOT EXISTS briefing_schedules (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  cron TEXT NOT NULL,
+  request JSONB NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT true,
+  next_run_at TIMESTAMPTZ NOT NULL,
+  last_run_at TIMESTAMPTZ,
+  last_briefing_id UUID,
+  last_error TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS briefing_schedules_due ON briefing_schedules (next_run_at) WHERE enabled;
