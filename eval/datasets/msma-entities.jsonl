@@ -1,0 +1,54 @@
+{"kind": "entity", "id": "kestrel-dawn", "type": "vessel", "names": ["Kestrel Dawn", "MV Kestrel Dawn", "KESTREL DAWN", "Northern Gale", "NORTHERN GALE"]}
+{"kind": "entity", "id": "sable-horizon", "type": "vessel", "names": ["Sable Horizon", "MT Sable Horizon", "SABLE HORIZON"]}
+{"kind": "entity", "id": "vigilant-tern", "type": "vessel", "names": ["Vigilant Tern"]}
+{"kind": "entity", "id": "fv-kestrel", "type": "vessel", "names": ["Kestrel", "FV Kestrel"]}
+{"kind": "entity", "id": "varrow", "type": "organization", "names": ["Varrow Shipping Ltd", "Varrow Shipping Limited", "Varrow Shipping", "VARROW SHIPPING LTD"]}
+{"kind": "entity", "id": "greyfen", "type": "organization", "names": ["Greyfen Marine SA", "Greyfen Marine", "GREYFEN MARINE SA"]}
+{"kind": "entity", "id": "msma", "type": "organization", "names": ["Meridian Strait Maritime Security Authority", "MSMA"]}
+{"kind": "entity", "id": "harbour-board", "type": "organization", "names": ["Port Selwyn Harbour Board"]}
+{"kind": "entity", "id": "gazette", "type": "organization", "names": ["Selwyn Harbour Gazette"]}
+{"kind": "entity", "id": "intel-directorate", "type": "organization", "names": ["Intelligence Directorate"]}
+{"kind": "entity", "id": "watchlist-board", "type": "organization", "names": ["Watchlist Board"]}
+{"kind": "entity", "id": "anton-brask", "type": "person", "names": ["Anton Brask", "Captain Anton Brask"]}
+{"kind": "entity", "id": "anna-brask", "type": "person", "names": ["Anna Brask"]}
+{"kind": "entity", "id": "mira-talvik", "type": "person", "names": ["Mira Talvik", "Ms Talvik"]}
+{"kind": "entity", "id": "ilse-marrow", "type": "person", "names": ["Ilse Marrow", "Lieutenant Commander Ilse Marrow"]}
+{"kind": "entity", "id": "port-selwyn", "type": "location", "names": ["Port Selwyn"]}
+{"kind": "entity", "id": "cape-halvard", "type": "location", "names": ["Cape Halvard"]}
+{"kind": "entity", "id": "kelmara", "type": "location", "names": ["Kelmara"]}
+{"kind": "entity", "id": "tessaly", "type": "location", "names": ["Tessaly"]}
+{"kind": "entity", "id": "quay-street", "type": "location", "names": ["Quay Street"]}
+{"kind": "entity", "id": "meridian-strait", "type": "location", "names": ["Meridian Strait"]}
+{"kind": "entity", "id": "eastern-anchorage", "type": "location", "names": ["Eastern Anchorage", "eastern anchorage"]}
+{"kind": "entity", "id": "ir-2026-017", "type": "event", "names": ["IR-2026-017"]}
+{"kind": "distinct", "a": "kestrel-dawn", "b": "fv-kestrel"}
+{"kind": "distinct", "a": "anton-brask", "b": "anna-brask"}
+{"kind": "distinct", "a": "port-selwyn", "b": "harbour-board"}
+{"kind": "distinct", "a": "kestrel-dawn", "b": "sable-horizon"}
+{"kind": "distinct", "a": "msma", "b": "watchlist-board"}
+{"kind": "relation", "subject": "kestrel-dawn", "relation": "owned_by", "object": "varrow"}
+{"kind": "relation", "subject": "kestrel-dawn", "relation": "flag_state", "object": "kelmara"}
+{"kind": "relation", "subject": "anton-brask", "relation": "commands", "object": "kestrel-dawn"}
+{"kind": "relation", "subject": "sable-horizon", "relation": "operated_by", "object": "greyfen"}
+{"kind": "relation", "subject": "sable-horizon", "relation": "flag_state", "object": "tessaly"}
+{"kind": "relation", "subject": "kestrel-dawn", "relation": "transferred_cargo_to", "object": "sable-horizon"}
+{"kind": "relation", "subject": "kestrel-dawn", "relation": "alongside", "object": "sable-horizon"}
+{"kind": "relation", "subject": "vigilant-tern", "relation": "operated_by", "object": "msma"}
+{"kind": "relation", "subject": "vigilant-tern", "relation": "visited", "object": "eastern-anchorage"}
+{"kind": "relation", "subject": "mira-talvik", "relation": "leads", "object": "varrow"}
+{"kind": "relation", "subject": "anna-brask", "relation": "works_for", "object": "harbour-board"}
+{"kind": "relation", "subject": "varrow", "relation": "located_in", "object": "port-selwyn"}
+{"kind": "relation", "subject": "varrow", "relation": "located_in", "object": "quay-street"}
+{"kind": "relation", "subject": "kestrel-dawn", "relation": "visited", "object": "port-selwyn"}
+{"kind": "relation", "subject": "kestrel-dawn", "relation": "visited", "object": "eastern-anchorage"}
+{"kind": "relation", "subject": "fv-kestrel", "relation": "located_in", "object": "cape-halvard"}
+{"kind": "relation", "subject": "fv-kestrel", "relation": "visited", "object": "port-selwyn"}
+{"kind": "relation", "subject": "fv-kestrel", "relation": "visited", "object": "cape-halvard"}
+{"kind": "lookup", "query": "MV Kestrel Dawn", "expect": "kestrel-dawn"}
+{"kind": "lookup", "query": "9481738", "expect": "kestrel-dawn"}
+{"kind": "lookup", "query": "Northern Gale", "expect": "kestrel-dawn"}
+{"kind": "lookup", "query": "MSMA", "expect": "msma"}
+{"kind": "lookup", "query": "Varrow Shipping Limited", "expect": "varrow"}
+{"kind": "lookup", "query": "Talvik", "expect": "mira-talvik"}
+{"kind": "lookup", "query": "Kestrel", "expect": "fv-kestrel"}
+{"kind": "scope", "documents": ["msma-incident-report-ir-2026-017.md", "selwyn-harbour-gazette-2026-03-12.md", "msma-maritime-watchlist-2026-q1.md", "port-selwyn-arrivals-february-2026.html"]}

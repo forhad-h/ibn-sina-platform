@@ -1,4 +1,5 @@
-"""Command line: ``ibn-sina serve | ingest | ask | brief | scheduler | eval | eval-briefings | reindex``."""
+"""Command line: ``ibn-sina serve | ingest | ask | brief | scheduler | entities | graph | eval | eval-briefings |
+eval-entities | reindex``."""
 
 from __future__ import annotations
 
@@ -199,6 +200,95 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _entity_line(e) -> str:
+    ids = "; ".join(f"{k.upper()} {', '.join(v)}" for k, v in e.identifiers.items())
+    aliases = f" (also {', '.join(e.aliases[:4])})" if e.aliases else ""
+    return f"{e.entity_type:12s} {e.canonical_name}{aliases}{'  ' + ids if ids else ''}  [{e.mention_count} mentions, " \
+           f"{e.document_count} documents]  {e.id}"
+
+
+def cmd_entities(args: argparse.Namespace) -> int:
+    services = build_services(Settings())
+    ent = services.entities
+    try:
+        if args.action == "rebuild":
+            print(json.dumps(ent.rebuild(), indent=2, default=str))
+        elif args.action == "list":
+            items, total = ent.search(args.query, args.type, args.limit)
+            for e in items:
+                print(_entity_line(e))
+            print(f"{len(items)} of {total} entities")
+        elif args.action == "show":
+            items, _ = ent.search(args.query, args.type, 1)
+            if not items:
+                print(f"no entity matches {args.query!r}", file=sys.stderr)
+                return 1
+            d = ent.dossier(items[0].id, summary=not args.no_summary)
+            if args.json:
+                print(json.dumps(d, indent=2, default=str))
+                return 0
+            print(_entity_line(items[0]))
+            if d.get("summary", {}).get("text"):
+                print(f"\n{d['summary']['text']}")
+            for f in d["facts"]:
+                src = f["evidence"][0].get("document_title") or f["evidence"][0].get("source")
+                print(f"  {f['label']}: {f['value']}  ({src})")
+            for r in d["relations"]:
+                src = r["evidence"][0].get("document_title") if r["evidence"] else ""
+                print(f"  {r['label']} {r['entity']['name']}  [{r['evidence_count']}x; {src}]")
+            for t in d["timeline"]:
+                print(f"  {t['date']}  {t['sentence'][:110]}")
+        elif args.action == "import-feed":
+            if not args.source or not args.file:
+                raise SystemExit("import-feed needs --source and --file")
+            print(json.dumps(ent.import_feed(args.source, Path(args.file).read_text()), indent=2))
+    finally:
+        services.close()
+    return 0
+
+
+def cmd_graph(args: argparse.Namespace) -> int:
+    from ibn_sina.entities.export import export
+
+    services = build_services(Settings())
+    try:
+        text = export(services.entities.graph, args.format, args.co_mentions)
+    finally:
+        services.close()
+    if args.output:
+        Path(args.output).write_text(text)
+        print(f"wrote {args.output}", file=sys.stderr)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_eval_entities(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.entities import ENTITY_METRICS, load_entity_dataset, run_entity_eval
+
+    settings = Settings().model_copy(update={"store": "memory", "entities_enabled": True})
+    services = build_services(settings)
+    try:
+        ingest_paths(services, [args.corpus], quiet=True)
+        report = run_entity_eval(services.entities, services.store, load_entity_dataset(args.dataset),
+                                 suite=Path(args.dataset).stem)
+    finally:
+        services.close()
+    for p in report.problems:
+        print(f"  - {p}")
+    print(f"\n{report.suite}: extractor {report.extractor}")
+    for name in ENTITY_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in ENTITY_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def cmd_reindex(args: argparse.Namespace) -> int:
     services = build_services(Settings(), check_schema=False)
     try:
@@ -262,6 +352,35 @@ def build_parser() -> argparse.ArgumentParser:
     for name in METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("entities", help="entities and the entity graph: rebuild, list, show, import-feed")
+    p.add_argument("action", choices=["rebuild", "list", "show", "import-feed"])
+    p.add_argument("query", nargs="?", help="name, alias or identifier (list, show)")
+    p.add_argument("--type", choices=["person", "organization", "vessel", "aircraft", "location", "event"])
+    p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--json", action="store_true", help="show: print the whole dossier as JSON")
+    p.add_argument("--no-summary", action="store_true", help="show: skip the written profile")
+    p.add_argument("--source", help="import-feed: feed name, e.g. vessel-registry")
+    p.add_argument("--file", help="import-feed: JSON Lines file, one record per line (see docs/phase-3.md)")
+    p.set_defaults(func=cmd_entities)
+
+    p = sub.add_parser("graph", help="export the entity graph")
+    p.add_argument("action", choices=["export"])
+    p.add_argument("--format", choices=["cypher", "graphml", "json"], default="cypher")
+    p.add_argument("--co-mentions", action=argparse.BooleanOptionalAction, default=None,
+                   help="include 'mentioned with' links (off for cypher, on otherwise)")
+    p.add_argument("--output", "-o")
+    p.set_defaults(func=cmd_graph)
+
+    p = sub.add_parser("eval-entities", help="score entity extraction, resolution and relations")
+    p.add_argument("--dataset", default="eval/datasets/msma-entities.jsonl")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.entities import ENTITY_METRICS
+
+    for name in ENTITY_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_entities)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)

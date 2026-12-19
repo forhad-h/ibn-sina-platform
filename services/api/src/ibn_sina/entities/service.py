@@ -20,7 +20,16 @@ from ibn_sina.briefing import classification as cls
 from ibn_sina.briefing.dates import find_dates
 from ibn_sina.entities.extract import EntityExtractor, Extraction
 from ibn_sina.entities.feeds import load_jsonl, parse_records, records_to_graph
-from ibn_sina.entities.models import CO_MENTION, PERSON, RELATION_LABELS, Edge, Entity, Mention, Override
+from ibn_sina.entities.models import (
+    CO_MENTION,
+    ENTITY_TYPES,
+    PERSON,
+    RELATION_LABELS,
+    Edge,
+    Entity,
+    Mention,
+    Override,
+)
 from ibn_sina.entities.normalize import fold, name_key
 from ibn_sina.entities.resolve import Resolver
 from ibn_sina.entities.store import GraphStore
@@ -226,7 +235,25 @@ class EntityService:
 
     def search(self, query: str | None = None, entity_type: str | None = None, limit: int = 50,
                offset: int = 0) -> tuple[list[Entity], int]:
-        return self.graph.list_entities(entity_type, query, limit, offset)
+        """Entities by name, alias or identifier. A name written with a title or prefix ("MV Kestrel Dawn",
+        "Ms Talvik", "Varrow Shipping Limited") finds its entity first."""
+        items, total = self.graph.list_entities(entity_type, query, limit, offset)
+        if not query or offset:
+            return items, total
+        exact = self.lookup(query, entity_type)
+        if exact is None:
+            return items, total
+        rest = [e for e in items if e.id != exact.id]
+        return [exact, *rest][:limit], total + (0 if len(rest) < len(items) else 1)
+
+    def lookup(self, name: str, entity_type: str | None = None) -> Entity | None:
+        """The one entity whose normalised name or alias is ``name`` (None when none or several)."""
+        self._name_index()
+        types = [entity_type] if entity_type else list(ENTITY_TYPES)
+        hits = {self._keys[k] for k in (name_key(name, t) for t in types) if k in self._keys}
+        if len(hits) != 1:
+            return None
+        return self.graph.get_entity(hits.pop())
 
     def _name_index(self) -> dict[str, list[tuple[str, str]]]:
         with self._cache_lock:
