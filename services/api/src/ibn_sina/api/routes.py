@@ -41,6 +41,8 @@ def health(request: Request) -> dict:
         "embedder": s.embedder.name,
         "reranker": s.reranker.name if s.reranker else None,
         "llm": s.llm.name,
+        "entity_extractor": s.entities.extractor.name if s.settings.entities_enabled else None,
+        "graph_retrieval": s.settings.graph_retrieval,
     }
 
 
@@ -97,8 +99,11 @@ def get_document_chunks(request: Request, document_id: str) -> list[ChunkOut]:
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(request: Request, document_id: str) -> None:
     _check_uuid(document_id, "document")
-    if not _svc(request).store.delete_document(document_id):
+    s = _svc(request)
+    if not s.store.delete_document(document_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    if s.settings.entities_enabled:
+        s.entities.on_document_deleted(document_id)
 
 
 @router.get("/chunks/{chunk_id}", response_model=ChunkOut)

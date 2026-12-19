@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse
 
 from ibn_sina import __version__
 from ibn_sina.api.briefings import router as briefing_router
+from ibn_sina.api.entities import router as entity_router
 from ibn_sina.api.routes import router
 from ibn_sina.briefing.scheduler import BriefingScheduler
 from ibn_sina.config import Settings, get_settings
@@ -35,9 +36,10 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
                 app.state.services.close()
 
     app = FastAPI(title="Ibn Sina", version=__version__, lifespan=lifespan,
-                  description="Document Q&A with citations and automated intelligence briefings.")
+                  description="Document Q&A with citations, automated intelligence briefings and an entity graph.")
     app.include_router(router)
     app.include_router(briefing_router)
+    app.include_router(entity_router)
 
     index_html = resources.files("ibn_sina.web").joinpath("index.html").read_text()
 

@@ -19,7 +19,8 @@ def pg():
 
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
-                     "briefings, briefing_schedules, schema_meta CASCADE")
+                     "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
+                     "entity_feed_records, entity_overrides, entities CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
