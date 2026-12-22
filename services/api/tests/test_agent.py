@@ -61,10 +61,10 @@ def test_ingest_deduplicates_and_reports_rejections():
 def test_position_queries_by_id_imo_time_and_bbox():
     store = MemoryPositionStore()
     ingest(store, load_jsonl(TRACKS.read_text()))
-    assert store.stats() == {"fixes": 95, "assets": 3}
+    assert store.stats() == {"fixes": 104, "assets": 3}
     kd = store.query([("vessel", "538009112")], limit=500)
     assert len(kd) == 42 and kd[0].ts > kd[-1].ts
-    assert len(store.query([], imos=["9372212"])) == 28  # IMO carried in asset_metadata
+    assert len(store.query([], imos=["9372212"])) == 31  # IMO carried in asset_metadata
     from ibn_sina.agent.tools import _parse_time
 
     night = store.query([(None, "538009112")], _parse_time("2026-03-01T22:00:00Z", "s"),
@@ -72,6 +72,29 @@ def test_position_queries_by_id_imo_time_and_bbox():
     assert [f.ts.strftime("%H:%M") for f in night][-1] == "22:00" and night[0].ts.strftime("%H:%M") == "05:00"
     assert store.query([(None, "538009112")], bbox=(170, -10, -170, 10)) == []  # across the antimeridian
     assert store.query([(None, "538009112")], bbox=(-25, 36, -24, 37))
+
+
+def test_fleet_gaps_need_a_live_feed_to_call_an_asset_still_dark():
+    from datetime import timedelta
+
+    from ibn_sina.agent.tools import _parse_time
+
+    store = MemoryPositionStore()
+    ingest(store, load_jsonl(TRACKS.read_text()))
+    gaps = store.gaps(timedelta(hours=1))
+    assert [(g.before.external_id, round(g.duration().total_seconds() / 3600, 2)) for g in gaps] == [
+        ("538009112", 5.67), ("636019874", 4.17)]
+    assert [g.before.external_id for g in store.gaps(timedelta(hours=5))] == ["538009112"]
+    # The feed ends at 09:00 for everyone: nobody is "still dark" just because the data stops.
+    assert all(g.after for g in store.gaps(timedelta(hours=1), until=_parse_time("2026-03-05T00:00:00Z", "u")))
+    # One asset goes quiet while another keeps reporting: that one is still dark.
+    ingest(store, [_event(event_id=f"live-{h}", external_id="111222333", ts=f"2026-03-02T{h}:00:00Z")
+                   for h in range(10, 16)])
+    late = store.gaps(timedelta(hours=3), until=_parse_time("2026-03-02T16:00:00Z", "u"))
+    silent = [g for g in late if g.after is None]
+    assert {g.before.external_id for g in silent} == {"538009112", "636019874", "538077421"}
+    assert all(g.as_of.hour == 15 for g in silent)  # measured to the feed's latest fix, not to "now"
+    assert store.gaps(timedelta(hours=1), bbox=(170, -10, -170, 10)) == []
 
 
 # --- tools ----------------------------------------------------------------------------------------------------
@@ -124,6 +147,9 @@ def test_verify_removes_invalid_markers_and_flags_unsupported_numbers():
     ("Show me the track for IMO 9372212", "track_positions", "Sable Horizon"),
     ("How is Anton Brask connected to the Kestrel Dawn?", "entity_connection", "Anton Brask commands Kestrel Dawn"),
     ("What is the fine for a second AIS breach?", "search_documents", "60,000 credits"),
+    ("Which vessels went dark on 1 March 2026?", "find_reporting_gaps", "Kestrel Dawn sent no position reports for "
+                                                                       "5 hours 40 minutes"),
+    ("Which ships stopped transmitting for more than 5 hours?", "find_reporting_gaps", "Kestrel Dawn"),
 ])
 def test_planner_picks_the_tool_and_answers_with_verified_citations(svc, question, tool, expected):
     events = []
@@ -136,6 +162,20 @@ def test_planner_picks_the_tool_and_answers_with_verified_citations(svc, questio
 def test_planner_abstains_when_nothing_answers(svc):
     r = svc.agent.run("What is the weather forecast for Tessaly tomorrow?", persist=False)
     assert r.verification["abstained"] and not r.cited
+    r = svc.agent.run("Which vessels went dark in the last 6 hours?", persist=False)  # the samples are from March
+    assert "holds no reports" in r.text and r.verification["abstained"]
+
+
+def test_gap_window_parsing():
+    from datetime import UTC, datetime
+
+    from ibn_sina.agent.runners import _gap_args
+
+    now = datetime(2026, 3, 2, 12, tzinfo=UTC)
+    assert _gap_args("ships dark in the last 6 hours longer than 2 hours", now) == {
+        "min_hours": 2.0, "since": "2026-03-02T06:00:00+00:00", "until": "2026-03-02T12:00:00+00:00"}
+    assert _gap_args("between 1 and 2 March 2026")["until"] == "2026-03-03T00:00:00+00:00"
+    assert _gap_args("on 31 February 2026") == {}
 
 
 def test_turns_are_stored_with_tool_calls(svc):

@@ -9,7 +9,9 @@ it should cite. Metrics:
 * ``citation_validity``  - answers (not abstentions) with at least one citation and no invalid ones
 * ``verified_rate``      - answers (not abstentions) that pass verification (no uncited sentence or unsupported
                            number)
-* ``abstention_accuracy``- unanswerable questions answered with an abstention and no citations
+* ``abstention_accuracy``- unanswerable questions answered with an abstention and no citations; "negative"
+                           questions (the honest answer is that nothing matched, e.g. no gap that long) must
+                           also state their expected facts
 """
 
 from __future__ import annotations
@@ -76,12 +78,14 @@ def run_agent_eval(agent: ResearchAgent, store: Store, rows: list[dict[str, Any]
         else:
             tool_ok += 1
         rep = r.verification
-        if row.get("unanswerable"):
+        if row.get("unanswerable") or row.get("negative"):
             abst_total += 1
-            if rep["abstained"] and not rep["citations"]:
+            text = _norm(r.text)
+            lacking = [f for f in row.get("facts", []) if _norm(f) not in text]
+            if rep["abstained"] and not rep["citations"] and not lacking:
                 abst_ok += 1
             else:
-                problems.append("did not abstain")
+                problems.append(f"did not abstain as expected (missing {lacking})" if lacking else "did not abstain")
         else:
             answered += 1
             text = _norm(r.text)

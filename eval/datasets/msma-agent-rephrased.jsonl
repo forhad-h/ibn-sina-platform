@@ -11,3 +11,5 @@
 {"id": "r-doc-third", "question": "What happens after a third AIS breach within a year?", "tools": ["search_documents"], "facts": ["90-day ban"], "sources": ["msma-vessel-reporting-policy.md"]}
 {"id": "r-doc-sts", "question": "What does the Intelligence Directorate think happened during the AIS gap?", "tools": ["search_documents"], "facts": ["transferred cargo"], "sources": ["msma-incident-report-ir-2026-017.md"]}
 {"id": "r-none-crew", "question": "How many crew members are on the Sable Horizon?", "tools": [], "unanswerable": true}
+{"id": "r-fleet-silent", "question": "List the tankers that switched off AIS between 1 and 2 March 2026", "tools": ["find_reporting_gaps"], "facts": ["Kestrel Dawn", "Sable Horizon"], "sources": ["track"]}
+{"id": "r-fleet-long", "question": "Did any ships go dark for at least 6 hours?", "tools": ["find_reporting_gaps"], "negative": true, "facts": ["No reporting gaps of 6 hours or more"]}

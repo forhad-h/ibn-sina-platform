@@ -89,6 +89,18 @@ TOOL_SPECS: list[dict[str, Any]] = [
                               "since": {"type": "string", "format": "date-time"},
                               "until": {"type": "string", "format": "date-time"},
                               "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, [])},
+    {"name": "find_reporting_gaps",
+     "description": "Fleet-wide: vessels or aircraft that stopped reporting their position (went dark) for at least "
+                    "min_hours, optionally within a time window and a bounding box, longest gaps first. With "
+                    "'until' set, assets silent since before it are listed as still dark. The sample authority "
+                    "calls a vessel dark after 6 hours without AIS.",
+     "input_schema": _schema({"min_hours": {"type": "number", "minimum": 0.1, "maximum": 720},
+                              "since": {"type": "string", "format": "date-time"},
+                              "until": {"type": "string", "format": "date-time"},
+                              "bbox": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                                       "description": "[min_lon, min_lat, max_lon, max_lat]"},
+                              "asset_type": {"type": "string", "enum": ["vessel", "aircraft", "vehicle", "other"]},
+                              "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, [])},
 ]
 TOOL_NAMES = [t["name"] for t in TOOL_SPECS]
 
@@ -117,6 +129,20 @@ class Toolbox:
         if fn is None or name not in TOOL_NAMES:
             raise ToolError(f"unknown tool {name}")
         return fn(**args)
+
+    def describe(self, name: str, args: dict[str, Any]) -> str:
+        """A short human label for a call, with entity ids shown as names."""
+        def nm(ref: Any) -> str:
+            try:
+                return self.entities.get(str(ref)).canonical_name
+            except Exception:  # an unknown id or a plain name: show it as given
+                return str(ref)
+
+        if name == "entity_connection":
+            return f"{nm(args.get('from'))} and {nm(args.get('to'))}"
+        if name in ("entity_profile", "track_positions") and args.get("entity"):
+            return nm(args["entity"])
+        return str(args.get("query") or args.get("name") or args.get("external_id") or "")
 
     # --------------------------------------------------------------------------------------------------------
     def resolve_entity(self, ref: str) -> Entity:
@@ -259,7 +285,7 @@ class Toolbox:
             hours = (newer.ts - older.ts).total_seconds() / 3600
             dark = " (longer than 6 hours)" if newer.ts - older.ts > DARK_GAP else ""
             g = self._add(("gap", older.event_id, newer.event_id), kind="position",
-                          title=f"Reporting gap for {label}, computed from position reports [{a}] and [{b}]",
+                          title=f"Reporting gap for {label}, computed from the position reports either side",
                           text=f"No position report for {label} for {_fmt_hours(hours)} ({hours:.1f} hours), from "
                                f"{_fmt_time(older.ts)} to {_fmt_time(newer.ts)}", event_id=newer.event_id)
             ns += [a, b, g]
@@ -275,6 +301,60 @@ class Toolbox:
                            "gap_refs": gap_refs,
                            "gaps": [{"from": _fmt_time(o.ts), "to": _fmt_time(n.ts),
                                      "hours": round((n.ts - o.ts).total_seconds() / 3600, 2)} for o, n in gaps]})
+
+    def _t_find_reporting_gaps(self, min_hours: float = 1.0, since: str | None = None, until: str | None = None,
+                               bbox: list[float] | None = None, asset_type: str | None = None,
+                               limit: int = 20) -> ToolOutput:
+        t0, t1 = _parse_time(since, "since"), _parse_time(until, "until")
+        if bbox is not None and not (-90 <= bbox[1] <= bbox[3] <= 90 and all(-180 <= x <= 180 for x in bbox[::2])):
+            raise ToolError("bbox must be [min_lon, min_lat, max_lon, max_lat]")
+        gaps = self.positions.gaps(timedelta(hours=min_hours), t0, t1, tuple(bbox) if bbox else None, asset_type,
+                                   limit)
+        window = (f" between {_fmt_time(t0)} and {_fmt_time(t1)}" if t0 and t1 else f" after {_fmt_time(t0)}"
+                  if t0 else f" up to {_fmt_time(t1)}" if t1 else "")
+        span = f"{min_hours:g} hour{'' if min_hours == 1 else 's'} or more{window}"
+        if not gaps and not self.positions.count(t0, t1):
+            return ToolOutput(f"The position feed holds no reports{window or ' at all'}, so it cannot show which "
+                              "assets went dark.", empty=True, data={"gaps": [], "no_data": True})
+        if not gaps:
+            return ToolOutput(f"No reporting gaps of {span} were found in the position data.", empty=True,
+                              data={"gaps": []})
+        lines, ns, items = [f"{len(gaps)} reporting gap(s) of {span}, longest first:"], [], []
+        for g in gaps:
+            who = self._asset_name(g.before)
+            hours = g.duration(t1).total_seconds() / 3600
+            end = f"to {_fmt_time(g.after.ts)}" if g.after else \
+                f"with no report by {_fmt_time(g.as_of)}, the feed's latest data"
+
+            dark = " (longer than 6 hours)" if hours > DARK_GAP.total_seconds() / 3600 else ""
+            ref = self._add(("gap", g.before.event_id, g.after.event_id if g.after else str(t1)), kind="position",
+                            title=f"Reporting gap for {who}, computed from its position reports",
+                            text=f"No position report for {who} ({g.before.asset_type} {g.before.external_id}) for "
+                                 f"{_fmt_hours(hours)} ({hours:.1f} hours), from {_fmt_time(g.before.ts)} {end}; "
+                                 f"last fix before the gap at {_fmt_fix(g.before).split(' at ', 1)[1]}",
+                            event_id=g.before.event_id)
+            ns.append(ref)
+            items.append({"asset": who, "external_id": g.before.external_id, "hours": round(hours, 2),
+                          "from": _fmt_time(g.before.ts), "to": _fmt_time(g.after.ts) if g.after else None,
+                          "as_of": _fmt_time(g.as_of) if g.as_of else None,
+                          "ref": ref})
+            lines.append(f"- {who}: silent for {_fmt_hours(hours)}{dark}, from {_fmt_time(g.before.ts)} {end} [{ref}]")
+        lines.append("Sources:")
+        for n in ns:
+            lines.append(f"[{n}] {self.sources[n - 1].text}")
+        return ToolOutput("\n".join(lines), ns, {"gaps": items})
+
+    def _asset_name(self, f: Fix) -> str:
+        """The entity a fix belongs to (by MMSI / ICAO24 / IMO in the graph), else the feed's call sign."""
+        imo = str((f.event.get("asset_metadata") or {}).get("imo") or "")
+        for q in (f.external_id, imo):
+            if q:
+                hit = self.entities.lookup(q)
+                if hit is not None and hit.entity_type in ("vessel", "aircraft"):
+                    return hit.canonical_name
+        meta = f.event.get("asset_metadata") or {}
+        return (f.callsign or meta.get("name") or f.external_id).title() if (f.callsign or meta.get("name")) \
+            else f.external_id
 
     def _fix_source(self, f: Fix, label: str) -> int:
         return self._add(("fix", f.event_id), kind="position", title=f"{f.source} position report for {label}",

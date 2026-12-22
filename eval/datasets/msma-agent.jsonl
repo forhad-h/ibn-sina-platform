@@ -1,6 +1,6 @@
 {"id": "track-last", "question": "Where was the Kestrel Dawn last seen?", "tools": ["track_positions"], "facts": ["2026-03-02 09:00 UTC", "36.7800°N"], "sources": ["track"]}
 {"id": "track-gap", "question": "Did the Kestrel Dawn have any AIS gaps in March?", "tools": ["track_positions", "search_documents"], "facts": ["5 hours 40 minutes", "2026-03-01 22:40 UTC", "third AIS gap"], "sources": ["track", "msma-incident-report-ir-2026-017.md"]}
-{"id": "track-imo", "question": "Where is the Sable Horizon now?", "tools": ["track_positions"], "facts": ["35.8280°N", "heading south"], "sources": ["track"]}
+{"id": "track-imo", "question": "Where is the Sable Horizon now?", "tools": ["track_positions"], "facts": ["35.7080°N", "heading south"], "sources": ["track"]}
 {"id": "track-none", "question": "What are the latest positions of the Vigilant Tern?", "tools": ["search_documents"], "facts": ["Vigilant Tern"]}
 {"id": "conn-master", "question": "How is Anton Brask connected to the Kestrel Dawn?", "tools": ["entity_connection"], "facts": ["Anton Brask commands Kestrel Dawn"], "sources": ["msma-incident-report-ir-2026-017.md"]}
 {"id": "conn-ceo", "question": "How is Mira Talvik linked to Varrow Shipping?", "tools": ["entity_connection"], "facts": ["Mira Talvik leads Varrow Shipping Ltd"]}
@@ -14,3 +14,6 @@
 {"id": "doc-cutter", "question": "When did the patrol cutter reach the eastern anchorage?", "tools": ["search_documents"], "facts": ["03:05"], "sources": ["msma-incident-report-ir-2026-017.md"]}
 {"id": "none-weather", "question": "What is the weather forecast for Tessaly tomorrow?", "tools": ["search_documents"], "unanswerable": true}
 {"id": "none-stock", "question": "What is Greyfen Marine's share price?", "tools": [], "unanswerable": true}
+{"id": "fleet-day", "question": "Which vessels went dark on 1 March 2026?", "tools": ["find_reporting_gaps"], "facts": ["Kestrel Dawn sent no position reports for 5 hours 40 minutes", "Sable Horizon"], "sources": ["track"]}
+{"id": "fleet-threshold", "question": "Which ships stopped transmitting for more than 5 hours?", "tools": ["find_reporting_gaps"], "facts": ["Kestrel Dawn"], "sources": ["track"]}
+{"id": "fleet-nodata", "question": "Which vessels went dark in the last 6 hours?", "tools": ["find_reporting_gaps"], "unanswerable": true}

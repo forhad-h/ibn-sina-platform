@@ -148,13 +148,28 @@ def test_positions_and_agent_in_postgres(pg):
 
     events = load_jsonl((REPO / "samples" / "tracks" / "msma-ais-2026-03.jsonl").read_text())
     report = ingest(pg.positions, events)
-    assert report.accepted == 95 and not report.rejected
+    assert report.accepted == 104 and not report.rejected
     assert ingest(pg.positions, events[:5]).duplicates == 5
-    assert pg.positions.stats() == {"fixes": 95, "assets": 3}
+    assert pg.positions.stats() == {"fixes": 104, "assets": 3}
     fixes = pg.positions.query([("vessel", "538009112")], limit=500)
     assert len(fixes) == 42 and fixes[0].ts > fixes[-1].ts
-    assert len(pg.positions.query([], imos=["9372212"])) == 28
+    assert len(pg.positions.query([], imos=["9372212"])) == 31
     assert pg.positions.query([(None, "538009112")], bbox=(170, -10, -170, 10)) == []
+    from datetime import timedelta
+
+    from ibn_sina.agent.tools import _parse_time
+
+    gaps = pg.positions.gaps(timedelta(hours=1))
+    assert [(g.before.external_id, g.after.ts.strftime("%H:%M")) for g in gaps] == [
+        ("538009112", "04:20"), ("636019874", "02:50")]
+    assert all(g.after for g in pg.positions.gaps(timedelta(hours=1), until=_parse_time("2026-03-05T00:00:00Z", "u")))
+    plain = {k: v for k, v in events[0].items() if k not in ("asset_metadata", "callsign")}
+    ingest(pg.positions, [{**plain, "event_id": f"live-{h}", "external_id": "111222333",
+                           "ts": f"2026-03-02T{h}:00:00Z"} for h in range(10, 16)])
+    silent = [g for g in pg.positions.gaps(timedelta(hours=3), until=_parse_time("2026-03-02T16:00:00Z", "u"))
+              if g.after is None]
+    assert {g.before.external_id for g in silent} == {"538009112", "636019874", "538077421"}
+    assert pg.positions.count(_parse_time("2026-12-01T00:00:00Z", "s"), None) == 0
 
     pg.ingestor.ingest_bytes("msma-incident-report-ir-2026-017.md",
                              (SAMPLES / "msma-incident-report-ir-2026-017.md").read_bytes())

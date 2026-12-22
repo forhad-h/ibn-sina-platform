@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ibn_sina.agent.tools import TOOL_SPECS, Toolbox, ToolError, ToolOutput
@@ -23,7 +24,7 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 def call_tool(box: Toolbox, name: str, args: dict[str, Any], emit: Emit, log_: list[dict[str, Any]],
               call_id: str) -> ToolOutput:
-    emit({"type": "tool_call", "id": call_id, "name": name, "input": args})
+    emit({"type": "tool_call", "id": call_id, "name": name, "input": args, "label": box.describe(name, args)})
     try:
         out = box.run(name, args)
     except ToolError as exc:
@@ -139,6 +140,15 @@ FOCUS: list[tuple[re.Pattern, tuple[str, ...]]] = [
     (re.compile(r"\b(?:imo|mmsi|identifier|call\s*sign|former(?:ly)?|renamed|previous\s+name)\b", re.I),
      ("IMO", "MMSI", "Call sign", "Former name", "same as")),
 ]
+FLEET = re.compile(r"\b(?:which|what|any|list|show|find)\b.*\b(?:vessels?|ships?|tankers?|aircraft|planes?|assets?|"
+                   r"boats?)\b", re.I)
+DARK = re.compile(r"\b(?:dark|gaps?|stopped\s+(?:transmitting|reporting)|silent|switched\s+off|turned\s+off|"
+                  r"no\s+(?:ais|position))\b", re.I)
+_LAST = re.compile(r"\b(?:last|past)\s+(\d+)\s*(hours?|hrs?|days?)\b", re.I)
+_MIN = re.compile(r"\b(?:longer|more|over|at\s+least)\s+(?:than\s+)?(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b", re.I)
+_MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
+                                        "september", "october", "november", "december"], start=1)}
+_DATE = re.compile(r"\b(\d{1,2})(?:\s*(?:and|to|-)\s*(\d{1,2}))?\s+(" + "|".join(_MONTHS) + r")\s+(\d{4})\b", re.I)
 _IS = ("owned by", "operated by", "commanded by", "led by", "located in", "flag state of", "visited by")
 
 
@@ -157,7 +167,10 @@ class OfflinePlanner:
             focus = [labels for labels in focus if labels is not FOCUS[-1][1]]
         step: tuple[str, dict[str, Any]] | None = None
         intent = "documents"
-        if CONNECTION.search(question) and len(ents) >= 2:
+        vehicles = [e for e in ents if e.entity_type in ("vessel", "aircraft")]
+        if FLEET.search(question) and DARK.search(question) and not vehicles:
+            step, intent = ("find_reporting_gaps", _gap_args(question)), "fleet"
+        elif CONNECTION.search(question) and len(ents) >= 2:
             step, intent = ("entity_connection", {"from": ents[0].id, "to": ents[1].id}), "connection"
         elif POSITION.search(question) and any(e.entity_type in ("vessel", "aircraft") for e in ents) and not focus:
             target = next(e for e in ents if e.entity_type in ("vessel", "aircraft"))
@@ -175,6 +188,8 @@ class OfflinePlanner:
             if not out.error:
                 if intent == "connection":
                     parts.append(self._connection_text(out))
+                elif intent == "fleet":
+                    parts.append(self._fleet_text(out))
                 elif intent == "track":
                     parts.append(self._track_text(out))
                 else:
@@ -198,6 +213,17 @@ class OfflinePlanner:
         links = out.data["links"]
         return " ".join(f"{_clause(lk['source'], lk['label'], lk['target'])} {self._cite(lk['refs'])}."
                         for lk in links)
+
+    def _fleet_text(self, out: ToolOutput) -> str:
+        if out.empty:
+            return out.text
+        sentences = []
+        for g in out.data["gaps"]:
+            end = f"to {g['to']}" if g["to"] else f"and had not reported by {g['as_of']}, the feed's latest data"
+            dark = ", longer than six hours" if g["hours"] > 6 else ""
+            sentences.append(f"{g['asset']} sent no position reports for {_hours(g['hours'])}{dark}, from "
+                             f"{g['from']} {end} {self._cite([g['ref']])}.")
+        return " ".join(sentences)
 
     def _track_text(self, out: ToolOutput) -> str:
         if out.empty:
@@ -240,6 +266,27 @@ class OfflinePlanner:
         # The answer model numbers passages 1..k; map them to the run's source numbers.
         return re.sub(r"\[(\d+)\]", lambda m: f"[{out.sources[int(m.group(1)) - 1]}]"
                       if 1 <= int(m.group(1)) <= len(out.sources) else "", gen.text)
+
+
+def _gap_args(question: str, now: datetime | None = None) -> dict[str, Any]:
+    """Window and threshold from the question: "in the last 6 hours", "longer than 3 hours", "on 1 March 2026"."""
+    args: dict[str, Any] = {}
+    if m := _MIN.search(question):
+        args["min_hours"] = float(m.group(1))
+    if m := _LAST.search(question):
+        n, unit = int(m.group(1)), m.group(2).lower()
+        now = now or datetime.now(UTC)
+        args["since"] = (now - (timedelta(days=n) if unit.startswith("d") else timedelta(hours=n))).isoformat()
+        args["until"] = now.isoformat()
+    elif m := _DATE.search(question):
+        month, year = _MONTHS[m.group(3).lower()], int(m.group(4))
+        try:
+            first = datetime(year, month, int(m.group(1)), tzinfo=UTC)
+            last = datetime(year, month, int(m.group(2) or m.group(1)), tzinfo=UTC)
+        except ValueError:
+            return args
+        args["since"], args["until"] = first.isoformat(), (last + timedelta(days=1)).isoformat()
+    return args
 
 
 def _clause(subject: str, label: str, obj: str) -> str:

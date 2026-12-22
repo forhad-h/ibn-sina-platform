@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from importlib import resources
 from typing import Any, Protocol
@@ -99,6 +99,60 @@ class PositionStore(Protocol):
 
     def stats(self) -> dict[str, Any]: ...
 
+    def count(self, since: datetime | None = None, until: datetime | None = None) -> int:
+        """How many fixes fall in the window (to tell "nobody went dark" from "no data")."""
+
+    def gaps(self, min_gap: timedelta, since: datetime | None = None, until: datetime | None = None,
+             bbox: tuple[float, float, float, float] | None = None, asset_type: str | None = None,
+             limit: int = 50) -> list[Gap]:
+        """Reporting gaps of at least ``min_gap`` between consecutive fixes of one asset that overlap
+        [since, until], longest first. With ``until`` set, an asset whose last fix is ``min_gap`` or more before
+        it is reported as still silent (``after`` is None). bbox filters on the fix before the gap."""
+
+
+@dataclass
+class Gap:
+    before: Fix
+    after: Fix | None  # None: still silent at ``as_of``
+    as_of: datetime | None = None  # for a still-silent asset: the feed's latest fix from another asset
+
+    def duration(self, until: datetime | None = None) -> timedelta:
+        end = self.after.ts if self.after else (self.as_of or until or self.before.ts)
+        return end - self.before.ts
+
+
+def find_gaps(fixes: list[Fix], min_gap: timedelta, since: datetime | None, until: datetime | None,
+              bbox, asset_type: str | None, limit: int) -> list[Gap]:
+    """The shared gap logic over fixes already narrowed to the window (plus one fix either side)."""
+    by_asset: dict[tuple[str, str], list[Fix]] = {}
+    for f in fixes:
+        if asset_type and f.asset_type != asset_type:
+            continue
+        by_asset.setdefault((f.source, f.external_id.lower()), []).append(f)
+    # An asset counts as still silent only while its feed is demonstrably live: the same source must have a
+    # later fix from some other asset, at least min_gap after the asset's last one. A feed that simply ends
+    # (or a window with no data) says nothing about whether anyone went dark.
+    live: dict[str, datetime] = {}
+    for f in fixes:
+        if until is None or f.ts <= until:
+            live[f.source] = max(live.get(f.source, f.ts), f.ts)
+    out: list[Gap] = []
+    for track in by_asset.values():
+        track.sort(key=lambda f: f.ts)
+        for a, b in zip(track, track[1:], strict=False):
+            if b.ts - a.ts >= min_gap and (since is None or b.ts >= since) and (until is None or a.ts <= until) \
+                    and _in_bbox(a, bbox):
+                out.append(Gap(a, b))
+        last = max((f for f in track if until is None or f.ts <= until), key=lambda f: f.ts, default=None)
+        if last is None or any(g.before is last for g in out):
+            continue
+        feed_latest = live.get(last.source)
+        if until is not None and feed_latest is not None and feed_latest - last.ts >= min_gap \
+                and _in_bbox(last, bbox) and (since is None or feed_latest >= since):
+            out.append(Gap(last, None, feed_latest))
+    out.sort(key=lambda g: g.duration(until), reverse=True)
+    return out[:limit]
+
 
 def _in_bbox(f: Fix, bbox) -> bool:
     if bbox is None:
@@ -134,6 +188,16 @@ class MemoryPositionStore:
 
     def stats(self) -> dict[str, Any]:
         return {"fixes": len(self._fixes), "assets": len({(f.source, f.external_id) for f in self._fixes.values()})}
+
+    def count(self, since=None, until=None) -> int:
+        with self._lock:
+            return sum(1 for f in self._fixes.values()
+                       if (since is None or f.ts >= since) and (until is None or f.ts <= until))
+
+    def gaps(self, min_gap, since=None, until=None, bbox=None, asset_type=None, limit=50) -> list[Gap]:
+        with self._lock:
+            fixes = list(self._fixes.values())
+        return find_gaps(fixes, min_gap, since, until, bbox, asset_type, limit)
 
 
 class PgPositionStore:
@@ -202,6 +266,50 @@ class PgPositionStore:
             r = conn.execute("SELECT count(*) AS fixes, count(DISTINCT (source, external_id)) AS assets "
                              "FROM position_events").fetchone()
         return {"fixes": r["fixes"], "assets": r["assets"]}
+
+    def count(self, since=None, until=None) -> int:
+        with self._pool.connection() as conn:
+            return conn.execute("SELECT count(*) AS n FROM position_events WHERE (%s::timestamptz IS NULL OR "
+                                "ts >= %s) AND (%s::timestamptz IS NULL OR ts <= %s)",
+                                (since, since, until, until)).fetchone()["n"]
+
+    def gaps(self, min_gap, since=None, until=None, bbox=None, asset_type=None, limit=50) -> list[Gap]:
+        # Consecutive fixes per asset with LAG; only pairs at least min_gap apart leave the database.
+        conds, params = ["ts - prev_ts >= %s"], [min_gap]
+        if since is not None:
+            conds.append("ts >= %s")
+            params.append(since)
+        if until is not None:
+            conds.append("prev_ts <= %s")
+            params.append(until)
+        type_cond, type_params = ("WHERE asset_type = %s", [asset_type]) if asset_type else ("", [])
+        sql = (f"SELECT prev_event, event FROM (SELECT event, ts, LAG(ts) OVER w AS prev_ts, "
+               f"LAG(event) OVER w AS prev_event FROM position_events {type_cond} "
+               f"WINDOW w AS (PARTITION BY source, lower(external_id) ORDER BY ts)) t "
+               f"WHERE prev_ts IS NOT NULL AND {' AND '.join(conds)}")
+        tail_sql = (f"SELECT DISTINCT ON (source, lower(external_id)) event FROM position_events {type_cond} "
+                    f"{'AND' if type_cond else 'WHERE'} ts <= %s ORDER BY source, lower(external_id), ts DESC")
+        with self._pool.connection() as conn:
+            pairs = conn.execute(sql, [*type_params, *params]).fetchall()
+            tails = conn.execute(tail_sql, [*type_params, until]).fetchall() if until is not None else []
+            live = {r["source"]: r["latest"] for r in conn.execute(
+                "SELECT source, max(ts) AS latest FROM position_events WHERE ts <= %s GROUP BY source",
+                (until,)).fetchall()} if until is not None else {}
+        fixes: dict[str, Fix] = {}
+        for r in pairs:
+            for ev in (r["prev_event"], r["event"]):
+                fixes.setdefault(ev["event_id"], Fix.of(ev))
+        gaps = [Gap(fixes[r["prev_event"]["event_id"]], fixes[r["event"]["event_id"]]) for r in pairs]
+        gaps = [g for g in gaps if _in_bbox(g.before, bbox)]
+        befores = {g.before.event_id for g in gaps}
+        for r in tails:
+            last = Fix.of(r["event"])
+            latest = live.get(last.source)
+            if last.event_id not in befores and latest is not None and latest - last.ts >= min_gap \
+                    and _in_bbox(last, bbox) and (since is None or latest >= since):
+                gaps.append(Gap(last, None, latest))
+        gaps.sort(key=lambda g: g.duration(until), reverse=True)
+        return gaps[:limit]
 
 
 def ingest(store: PositionStore, events: list[Any]) -> IngestReport:

@@ -18,7 +18,8 @@ from ibn_sina.text import sentences
 _MARKERS = re.compile(r"\[(\s*\d+\s*(?:[,;]\s*\d+\s*)*)\]")
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,.:]*\d|(?<![\w.])\d(?![\w])")
 NOT_FOUND_HINTS = ("couldn't find", "could not find", "do not cover", "don't cover", "no information",
-                   "not found", "no position", "no fixes", "no entity", "do not appear", "no chain", "no track")
+                   "not found", "no position", "no fixes", "no entity", "do not appear", "no chain", "no track",
+                   "no reports", "no reporting gaps")
 
 
 def _norm_number(s: str) -> str:

@@ -55,13 +55,13 @@ def main() -> None:
         f = (t - datetime(2026, 3, 1, 19, 0, tzinfo=UTC)).total_seconds() / (230 * 60)
         rows.append(event("636019874", "SABLE HORIZON", t, ANCHORAGE[0] - 0.12 * (1 - f) + 0.015,
                           ANCHORAGE[1] + 0.20 * (1 - f) + 0.02, 8.0 * (1 - f) + 0.3, 300.0, sh))
-    for i, t in enumerate(every(datetime(2026, 3, 2, 2, 50, tzinfo=UTC), datetime(2026, 3, 2, 8, 0, tzinfo=UTC), 20)):
+    for i, t in enumerate(every(datetime(2026, 3, 2, 2, 50, tzinfo=UTC), datetime(2026, 3, 2, 9, 0, tzinfo=UTC), 20)):
         rows.append(event("636019874", "SABLE HORIZON", t, ANCHORAGE[0] + 0.016 - 0.04 * i,
                           ANCHORAGE[1] + 0.022 + 0.004 * i, 12.4, 176.0, sh))
 
     # A ferry that reports steadily all night: background traffic with no gaps.
     ferry = {"name": "TESSALY STAR", "ship_type": "passenger ferry"}
-    for i, t in enumerate(every(datetime(2026, 3, 1, 18, 0, tzinfo=UTC), datetime(2026, 3, 2, 6, 0, tzinfo=UTC), 30)):
+    for i, t in enumerate(every(datetime(2026, 3, 1, 18, 0, tzinfo=UTC), datetime(2026, 3, 2, 9, 0, tzinfo=UTC), 30)):
         rows.append(event("538077421", "TESSALY STAR", t, 36.30 + 0.002 * (i % 20), -24.60 + 0.012 * (i % 20),
                           14.0, 75.0 if (i // 20) % 2 == 0 else 255.0, ferry))
 
