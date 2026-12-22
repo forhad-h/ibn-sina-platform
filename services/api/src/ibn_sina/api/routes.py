@@ -44,6 +44,7 @@ def health(request: Request) -> dict:
         "llm": s.llm.name,
         "entity_extractor": s.entities.extractor.name if s.settings.entities_enabled else None,
         "graph_retrieval": s.settings.graph_retrieval,
+        "agent": s.agent.runner.name,
     }
 
 

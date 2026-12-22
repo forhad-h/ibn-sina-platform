@@ -74,8 +74,6 @@ class Settings(BaseSettings):
     # offline planner otherwise; the planner needs no model and is what CI evaluates.
     agent_runner: Literal["auto", "planner", "anthropic"] = "auto"
     agent_max_steps: int = Field(default=8, ge=1, le=20)  # model turns before the loop gives up
-    # Position events v1 (bayt-al-hikma) pushed by upstream platforms; read by the track_positions tool.
-    positions_enabled: bool = True
 
 
 @lru_cache

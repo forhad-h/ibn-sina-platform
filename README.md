@@ -5,7 +5,7 @@
 **LLM-native reasoning over the full intelligence data lake.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: Phases 1, 3 and 4](https://img.shields.io/badge/Status-Phases%201%2C%203%20%2B%204%20(RAG%2C%20entity%20graph%2C%20briefings)-blueviolet)](#repository-status)
+[![Status: Phases 1 to 4](https://img.shields.io/badge/Status-Phases%201%E2%80%934%20(RAG%2C%20research%20assistant%2C%20entity%20graph%2C%20briefings)-blueviolet)](#repository-status)
 [![CI](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml)
 [![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
@@ -20,22 +20,27 @@
 
 ## Repository Status
 
-**Phase 1 (document ingestion + RAG with citations), Phase 3 (entity resolution and the entity graph) and
-Phase 4 (automated briefings) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
+**Phase 1 (document ingestion + RAG with citations), Phase 2 (a tool-using research assistant), Phase 3
+(entity resolution and the entity graph) and Phase 4 (automated briefings) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
 `[n]` markers link to the exact passages (and PDF pages) that support them. Ask for a briefing ("Brief me
 on X for the next 30 days", or on a schedule) and get a multi-section PDF in which every statement cites
 its source, with classification banners, a watermark and a tamper-evident signature. Look up a ship, person,
 organisation or place ("MV Kestrel Dawn", "IMO 9481738") and get one entity resolved across every document,
 with its owner, master, flag, watchlist status, timeline and graph, each fact linked to the sentence that
-states it. Phases 2 and 5–7, the maps and telemetry charts in Phase 4, and the AIS/sanctions feeds in Phase 3
-depend on the upstream data lake.
+states it. Ask "Which vessels went dark on 1 March 2026?" in research mode and the assistant searches
+position reports, the entity graph and the documents, streams its steps, and checks every number in its
+answer against the sources it cites. Phases 5–7, live queries against the sister platforms' stores, the maps
+and telemetry charts in Phase 4, and the sanctions feeds in Phase 3 depend on the upstream data lake.
+Upstream platforms can already push positions in the shared format.
 
 | Path | What it is |
 |---|---|
 | `services/api/` | FastAPI service: ingestion, hybrid retrieval, answer generation, chat API, built-in chat UI, CLI |
 | `samples/` | Ten fictional documents (a made-up maritime authority, an incident report, a watchlist, port records and a news story) used for the demo, tests and eval |
 | `eval/datasets/` | Question and briefing sets with expected sources and key facts, including topics the corpus doesn't cover |
+| `samples/tracks/` | Fictional AIS tracks (position events v1) that match the sample incident, for the research assistant |
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
+| `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
 | `docs/phase-3.md` | How entities are extracted, resolved and linked; the dossier, graph retrieval, evals and what is deferred |
 | `docs/phase-4.md` | How briefings are generated, checked, rendered, signed and scheduled; what is deferred |
 | `eval/holdout/` | Documents the entity rules were not written against, for a more honest entity eval |
@@ -49,6 +54,7 @@ You need Docker (for the full stack) or Python 3.11+ (for local development).
 ```bash
 docker compose up --build -d        # Postgres + pgvector and the API
 docker compose exec api ibn-sina ingest samples   # load the sample documents (or upload in the UI)
+docker compose exec api ibn-sina positions import --file samples/tracks   # sample AIS tracks (or: make demo)
 # then open http://localhost:8000 for the chat UI (API docs at /docs)
 ```
 
@@ -75,7 +81,13 @@ make test             # unit + API tests (set IBN_SINA_TEST_DATABASE_URL to incl
 make eval             # score retrieval, citations and answers on eval/datasets/msma-qa.jsonl
 make eval-briefings   # score briefings on eval/datasets/msma-briefings.jsonl
 make eval-entities    # score entity extraction, resolution and relations (and eval-entities-holdout)
+make eval-agent       # score the research assistant on eval/datasets/msma-agent*.jsonl
 ```
+
+**Research assistant:** tick *Research* beside the Ask button, or run
+`docker compose exec api ibn-sina agent "When did the Kestrel Dawn go dark?"`. Without a model it uses an
+offline planner; with `IBN_SINA_LLM_PROVIDER=anthropic` Claude chooses the tools. Positions come from
+`POST /api/positions` (bayt-al-hikma position events v1). See [docs/phase-2.md](docs/phase-2.md).
 
 **Entities:** open the *Entities* tab, or run `docker compose exec api ibn-sina entities show "Kestrel Dawn"`.
 Entities are extracted when documents are uploaded (`ibn-sina entities rebuild` re-extracts everything, for
@@ -99,6 +111,10 @@ and schedules under `/api/briefing-schedules`.
 Entities: `GET /api/entities?q=` (name, alias or identifier), `GET /api/entities/{id}/dossier`,
 `/api/entities/{id}/graph`, `/api/graph/path?from=&to=`, `/api/graph/export?format=cypher`,
 `POST /api/entities/{id}/merge|split`, and upstream records under `/api/entity-feeds/{source}`.
+Research assistant: `POST /api/agent` (`{"question", "conversation_id"?}`) returns the answer, numbered
+`sources`, every tool call and a verification report; `POST /api/agent/stream` streams the same as
+server-sent events. Positions: `POST /api/positions` (JSON or JSON Lines of position events v1),
+`GET /api/positions?entity=|external_id=&since=&until=&bbox=`, `GET /api/positions/stats`.
 
 ---
 
@@ -617,13 +633,14 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 2 — NL-to-Query + Upstream Integration (Weeks 4-6)
 **Goal**: Natural language → structured queries on the data lake
 
-- [ ] Function-calling / tool-use with Claude/GPT-4
-- [ ] Tools: `query_postgis` (spatial), `query_timescale` (telemetry), `search_neo4j` (graph), `search_documents` (RAG)
-- [ ] NL query understanding (intent classification + entity extraction)
-- [ ] Multi-tool planning (LangGraph state machine)
-- [ ] Streaming responses with tool-call visibility
-- [ ] Query verification (did the tool call return what the user asked?)
-- [ ] Per-tenant conversation memory (Postgres + Redis)
+- [x] Function-calling / tool-use with Claude (manual tool loop; an offline planner when no model is configured)
+- [x] Tools: `search_documents` (RAG), entity graph tools (`find_entities`, `entity_profile`, `entity_connection`; Postgres is the graph's system of record), `track_positions` and `find_reporting_gaps` over pushed position events
+- [ ] Tools: `query_postgis` (spatial) and `query_timescale` (telemetry) against the sister platforms' stores, once they are reachable and a shared query API is agreed
+- [x] NL query understanding (intent classification + entity extraction, using the Phase 3 entity graph)
+- [x] Multi-tool planning (plain Python loop; LangGraph deferred to Phase 6)
+- [x] Streaming responses with tool-call visibility (server-sent events, live steps in the UI)
+- [x] Query verification (citations checked against returned sources; every number checked against the cited source)
+- [ ] Per-tenant conversation memory (conversations and tool calls persist in Postgres; tenants and Redis come with auth)
 
 **Deliverable**: "Ships that went dark near a contested strait in the last 6 hours" → live query against the al-Idrisi data lake, answered in natural language.
 
