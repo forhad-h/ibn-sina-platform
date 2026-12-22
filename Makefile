@@ -3,7 +3,8 @@ VENV ?= .venv
 PY := $(VENV)/bin/python
 API := services/api
 
-.PHONY: help up down logs demo reindex dev install lint test test-pg eval eval-briefings brief
+.PHONY: help up down logs demo reindex dev install lint test test-pg eval eval-briefings eval-entities \
+	eval-entities-holdout brief entities-rebuild graph-export sync-shared-spec
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -48,3 +49,18 @@ eval-briefings: ## Score briefing generation on eval/datasets/msma-briefings.jso
 brief: ## Generate a briefing from the running stack, e.g. make brief Q="Brief me on dark vessels"
 	docker compose exec api ibn-sina brief "$(Q)" --output /tmp/briefing.pdf && \
 	docker compose cp api:/tmp/briefing.pdf ./briefing.pdf && echo "wrote briefing.pdf"
+
+eval-entities: ## Score entity extraction, resolution and relations on eval/datasets/msma-entities.jsonl
+	$(VENV)/bin/ibn-sina eval-entities --output eval/entity-report.json
+
+eval-entities-holdout: ## The same on documents the rules were not written against (eval/holdout)
+	$(VENV)/bin/ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl
+
+entities-rebuild: ## Re-extract entities from every document in the running stack
+	docker compose exec api ibn-sina entities rebuild
+
+graph-export: ## Write the entity graph as Cypher (load into Neo4j with cypher-shell)
+	docker compose exec -T api ibn-sina graph export --format cypher > graph.cypher && echo "wrote graph.cypher"
+
+sync-shared-spec: ## Copy the shared contracts from bayt-al-hikma at the pinned tag (see ibn_sina/spec)
+	$(PY) scripts/check_shared_spec.py --update

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS documents (
   content_hash TEXT NOT NULL,
   body TEXT,
   metadata JSONB DEFAULT '{}',
-  classification TEXT DEFAULT 'UNCLASS',
+  classification TEXT DEFAULT 'UNCLASSIFIED',
   ingested_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE(source, external_id)
 );
@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS document_chunks (
   metadata JSONB DEFAULT '{}',
   content_tsv TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
 );
+-- Shared classification codes (bayt-al-hikma): older rows may say UNCLASS, which still reads as UNCLASSIFIED.
+ALTER TABLE documents ALTER COLUMN classification SET DEFAULT 'UNCLASSIFIED';
 CREATE INDEX IF NOT EXISTS document_chunks_doc ON document_chunks (document_id, chunk_index);
 CREATE INDEX IF NOT EXISTS document_chunks_tsv ON document_chunks USING gin (content_tsv);
 
@@ -45,7 +47,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL,
   title TEXT,
-  classification TEXT DEFAULT 'UNCLASS',
+  classification TEXT DEFAULT 'UNCLASSIFIED',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -116,3 +118,102 @@ CREATE TABLE IF NOT EXISTS briefing_schedules (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS briefing_schedules_due ON briefing_schedules (next_run_at) WHERE enabled;
+
+-- Phase 3: entity resolution and the entity graph (README section 8, extended).
+-- Two layers: what extraction found (entity_mentions, entity_relation_evidence, each tied to a passage or an
+-- upstream feed record) and what resolution made of it (entities). Entity-level edges are not stored on their
+-- own: the entity_relations view groups the evidence by resolved entities, so every edge keeps its sources.
+-- Differences from the spec, on purpose:
+--   * entity_mentions.entity_id is SET NULL on entity delete (re-resolution reassigns mentions; raw mentions
+--     survive), and mentions also carry type, name, sentence, identifiers, attributes and their source;
+--   * mentions from upstream feeds have no document/chunk and point at entity_feed_records instead.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+CREATE TABLE IF NOT EXISTS entities (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  canonical_name TEXT NOT NULL,
+  entity_type TEXT NOT NULL,             -- 'person', 'organization', 'vessel', 'aircraft', 'location', 'event'
+  wikidata_id TEXT,
+  aliases TEXT[] DEFAULT '{}',
+  metadata JSONB DEFAULT '{}',
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS identifiers JSONB DEFAULT '{}';
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS mention_count INTEGER DEFAULT 0;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS document_count INTEGER DEFAULT 0;
+ALTER TABLE entities ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS entities_type_name ON entities (entity_type, canonical_name);
+CREATE INDEX IF NOT EXISTS entities_wikidata ON entities (wikidata_id);
+CREATE INDEX IF NOT EXISTS entities_aliases ON entities USING gin (aliases);
+CREATE INDEX IF NOT EXISTS entities_name_trgm ON entities USING gin (lower(canonical_name) gin_trgm_ops);
+
+CREATE TABLE IF NOT EXISTS entity_feed_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  source TEXT NOT NULL,                  -- e.g. 'vessel-registry', 'sanctions', 'idrisi-ais'
+  record_id TEXT NOT NULL,
+  record JSONB NOT NULL,
+  observed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (source, record_id)
+);
+
+CREATE TABLE IF NOT EXISTS entity_mentions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  entity_id UUID REFERENCES entities(id) ON DELETE SET NULL,
+  document_id UUID REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_id UUID REFERENCES document_chunks(id) ON DELETE CASCADE,
+  mention_text TEXT NOT NULL,
+  start_offset INTEGER,
+  end_offset INTEGER,
+  confidence REAL,
+  extraction_method TEXT,                -- 'rules', 'gazetteer', 'gliner', 'spacy', 'llm', 'feed'
+  entity_type TEXT NOT NULL,
+  name TEXT NOT NULL,
+  sentence TEXT,
+  identifiers JSONB DEFAULT '{}',
+  attributes JSONB DEFAULT '{}',
+  source TEXT NOT NULL DEFAULT 'document',
+  feed_record_id UUID REFERENCES entity_feed_records(id) ON DELETE CASCADE,
+  page INTEGER
+);
+CREATE INDEX IF NOT EXISTS entity_mentions_entity ON entity_mentions (entity_id);
+CREATE INDEX IF NOT EXISTS entity_mentions_doc ON entity_mentions (document_id);
+CREATE INDEX IF NOT EXISTS entity_mentions_chunk ON entity_mentions (chunk_id);
+CREATE INDEX IF NOT EXISTS entity_mentions_source ON entity_mentions (source);
+
+CREATE TABLE IF NOT EXISTS entity_relation_evidence (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  subject_mention_id UUID NOT NULL REFERENCES entity_mentions(id) ON DELETE CASCADE,
+  object_mention_id UUID NOT NULL REFERENCES entity_mentions(id) ON DELETE CASCADE,
+  relation_type TEXT NOT NULL,
+  sentence TEXT,
+  document_id UUID REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_id UUID REFERENCES document_chunks(id) ON DELETE CASCADE,
+  confidence REAL,
+  extraction_method TEXT,
+  source TEXT NOT NULL DEFAULT 'document',
+  feed_record_id UUID REFERENCES entity_feed_records(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS entity_relation_evidence_subject ON entity_relation_evidence (subject_mention_id);
+CREATE INDEX IF NOT EXISTS entity_relation_evidence_object ON entity_relation_evidence (object_mention_id);
+
+-- Analyst decisions that survive re-extraction: two normalised name keys are the same entity, or are not.
+CREATE TABLE IF NOT EXISTS entity_overrides (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  key_a TEXT NOT NULL,
+  key_b TEXT NOT NULL,
+  decision TEXT NOT NULL CHECK (decision IN ('same', 'different')),
+  note TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (key_a, key_b)
+);
+
+CREATE OR REPLACE VIEW entity_relations AS
+SELECT s.entity_id AS source_entity_id, o.entity_id AS target_entity_id, r.relation_type,
+       count(*) AS evidence_count, max(r.confidence) AS max_confidence,
+       count(DISTINCT r.document_id) AS document_count
+FROM entity_relation_evidence r
+JOIN entity_mentions s ON s.id = r.subject_mention_id
+JOIN entity_mentions o ON o.id = r.object_mention_id
+WHERE s.entity_id IS NOT NULL AND o.entity_id IS NOT NULL AND s.entity_id <> o.entity_id
+GROUP BY s.entity_id, o.entity_id, r.relation_type;

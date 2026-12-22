@@ -80,7 +80,8 @@ def test_cron_rejects_bad_expressions(bad):
 
 def test_classification_takes_the_highest_marking():
     assert cls.highest(["UNCLASS", "secret", "CONFIDENTIAL"]) == "SECRET"
-    assert cls.highest([]) == "UNCLASS"
+    assert cls.highest([]) == "UNCLASSIFIED" and cls.normalize("top-secret") == "TOP_SECRET"
+    assert cls.normalize("FOUO") == "CUI" and cls.highest(["TS", "NOFORN"]) == "NOFORN"
     assert cls.portion_mark("TOP SECRET") == "(TS)" and cls.portion_mark("UNCLASS") == "(U)"
     # An unknown marking is never treated as lower than a known one, and is shown as written.
     assert cls.highest(["SECRET", "RESTRICTED"]) == "RESTRICTED"

@@ -1,0 +1,35 @@
+{
+  "$comment": "Security classification levels shared by every platform. Codes are canonical; aliases are matched after upper-casing and turning spaces, hyphens and underscores into single spaces. Unknown labels rank above every known level (fail closed) and are shown as given. Colours follow common US marking conventions.",
+  "levels": [
+    {
+      "code": "UNCLASSIFIED",
+      "rank": 0,
+      "banner": "UNCLASSIFIED",
+      "portion": "U",
+      "color": "#007a33"
+    },
+    { "code": "CUI", "rank": 1, "banner": "CUI", "portion": "CUI", "color": "#502b85" },
+    {
+      "code": "CONFIDENTIAL",
+      "rank": 2,
+      "banner": "CONFIDENTIAL",
+      "portion": "C",
+      "color": "#0033a0"
+    },
+    { "code": "SECRET", "rank": 3, "banner": "SECRET", "portion": "S", "color": "#c8102e" },
+    { "code": "TOP_SECRET", "rank": 4, "banner": "TOP SECRET", "portion": "TS", "color": "#ff8c00" }
+  ],
+  "aliases": {
+    "U": "UNCLASSIFIED",
+    "UNCLASS": "UNCLASSIFIED",
+    "UNCLAS": "UNCLASSIFIED",
+    "OFFICIAL": "UNCLASSIFIED",
+    "FOUO": "CUI",
+    "C": "CONFIDENTIAL",
+    "S": "SECRET",
+    "TS": "TOP_SECRET",
+    "TOP SECRET": "TOP_SECRET",
+    "TOPSECRET": "TOP_SECRET"
+  },
+  "unknown": { "color": "#5b2c06" }
+}

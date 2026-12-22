@@ -26,7 +26,7 @@ def test_create_read_download_and_delete_a_briefing(client):
                                             "as_of": "2026-03-01"})
     assert r.status_code == 201, r.text
     b = r.json()
-    assert b["statements"] >= 8 and b["classification"] == "UNCLASS" and b["request"]["horizon_days"] == 30
+    assert b["statements"] >= 8 and b["classification"] == "UNCLASSIFIED" and b["request"]["horizon_days"] == 30
     assert b["content"]["sections"][0]["statements"][0]["citations"]
     assert b["signed"] == pdf_available() and b["format"] == ("pdf" if pdf_available() else "html")
 

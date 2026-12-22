@@ -22,3 +22,6 @@
 {"id": "port-delivery", "question": "How far ahead must deliveries be booked?", "documents": ["msma-port-access-procedures.pdf"], "facts": ["24 hours"]}
 {"id": "none-weather", "question": "What will the weather be in Lisbon tomorrow?", "answerable": false}
 {"id": "none-salary", "question": "What is the Director General's annual salary?", "answerable": false}
+{"id": "entity-operator", "question": "Which company operates the Sable Horizon?", "documents": ["msma-incident-report-ir-2026-017.md", "selwyn-harbour-gazette-2026-03-12.md", "msma-maritime-watchlist-2026-q1.md"], "facts": ["Greyfen Marine"]}
+{"id": "entity-flag", "question": "What flag does the Kestrel Dawn fly?", "documents": ["msma-incident-report-ir-2026-017.md"], "facts": ["Kelmara"]}
+{"id": "entity-ceo", "question": "Who is the chief executive of Varrow Shipping?", "documents": ["selwyn-harbour-gazette-2026-03-12.md"], "facts": ["Mira Talvik"]}

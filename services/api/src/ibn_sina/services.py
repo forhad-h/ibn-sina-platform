@@ -11,6 +11,10 @@ from ibn_sina.briefing.signing import BriefingSigner
 from ibn_sina.briefing.writers import BriefingWriter, writer_for
 from ibn_sina.config import Settings
 from ibn_sina.embeddings import Embedder, build_embedder
+from ibn_sina.entities.extract import EntityExtractor, build_extractor
+from ibn_sina.entities.retrieval import GraphRetriever
+from ibn_sina.entities.service import EntityService
+from ibn_sina.entities.store import GraphStore, MemoryGraphStore
 from ibn_sina.ingest import Ingestor
 from ibn_sina.llm import LLM, build_llm
 from ibn_sina.rag.pipeline import RagPipeline
@@ -29,6 +33,7 @@ class Services:
     retriever: HybridRetriever
     pipeline: RagPipeline
     briefings: BriefingService
+    entities: EntityService
 
     def close(self) -> None:
         self.store.close()
@@ -36,7 +41,8 @@ class Services:
 
 def build_services(settings: Settings, *, store: Store | None = None, embedder: Embedder | None = None,
                    llm: LLM | None = None, reranker: Reranker | None = None, check_schema: bool = True,
-                   writer: BriefingWriter | None = None, pdf: bool | None = None) -> Services:
+                   writer: BriefingWriter | None = None, pdf: bool | None = None,
+                   entity_extractor: EntityExtractor | None = None) -> Services:
     embedder = embedder or build_embedder(settings)
     store = store or build_store(settings)
     if check_schema:
@@ -44,6 +50,13 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
     reranker = reranker if reranker is not None else build_reranker(settings)
     llm = llm or build_llm(settings)
     retriever = HybridRetriever(store, embedder, reranker, settings.candidates, settings.rrf_k)
+    entities = EntityService(store, build_graph_store(store), entity_extractor or build_extractor(settings), llm,
+                             linker=_linker(settings))
+    if settings.graph_retrieval:
+        retriever.extra.append(GraphRetriever(entities, store, settings.graph_retrieval_max_document_share))
+    ingestor = Ingestor(store, embedder, settings.chunk_tokens, settings.chunk_overlap_tokens)
+    if settings.entities_enabled:
+        ingestor.listeners.append(entities.index_document)
     signer = BriefingSigner(settings.briefing_signing_key or None, settings.briefing_signing_password or None,
                             settings.data_dir) if settings.briefing_sign else None
     briefings = BriefingService(
@@ -52,8 +65,26 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
     )
     return Services(
         settings=settings, store=store, embedder=embedder, reranker=reranker, llm=llm,
-        ingestor=Ingestor(store, embedder, settings.chunk_tokens, settings.chunk_overlap_tokens),
+        ingestor=ingestor,
         retriever=retriever,
         pipeline=RagPipeline(store, retriever, llm, settings.top_k, settings.history_turns),
         briefings=briefings,
+        entities=entities,
     )
+
+
+def build_graph_store(store: Store) -> GraphStore:
+    pool = getattr(store, "pool", None)
+    if pool is not None:
+        from ibn_sina.entities.pgstore import PgGraphStore
+
+        return PgGraphStore(pool)
+    return MemoryGraphStore()
+
+
+def _linker(settings: Settings):
+    if settings.entity_linker == "wikidata":
+        from ibn_sina.entities.linker import WikidataLinker
+
+        return WikidataLinker(settings.wikidata_url)
+    return None

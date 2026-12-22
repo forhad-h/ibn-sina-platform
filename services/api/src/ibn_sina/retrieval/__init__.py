@@ -50,17 +50,31 @@ def rrf_fuse(result_lists: dict[str, list[Hit]], k: int = 60) -> list[ScoredChun
     return sorted(fused.values(), key=lambda s: s.score, reverse=True)
 
 
+class Retriever(Protocol):
+    """An extra ranked list for fusion, e.g. graph-based retrieval (``ibn_sina.entities.retrieval``)."""
+
+    name: str
+
+    def search(self, query: str, limit: int, document_ids: list[str] | None = None) -> list[Hit]: ...
+
+
 class HybridRetriever:
     def __init__(self, store: Store, embedder: Embedder, reranker: Reranker | None = None,
-                 candidates: int = 30, rrf_k: int = 60) -> None:
+                 candidates: int = 30, rrf_k: int = 60, extra: list[Retriever] | None = None) -> None:
         self.store, self.embedder, self.reranker = store, embedder, reranker
         self.candidates, self.rrf_k = candidates, rrf_k
+        self.extra: list[Retriever] = list(extra or [])
 
     def retrieve(self, query: str, top_k: int, document_ids: list[str] | None = None) -> list[ScoredChunk]:
         """Top passages for ``query``; with ``document_ids``, only from those documents."""
         dense = self.store.vector_search(self.embedder.embed_query(query), self.candidates, document_ids)
         lexical = self.store.lexical_search(query, self.candidates, document_ids)
-        fused = rrf_fuse({"vector": dense, "lexical": lexical}, k=self.rrf_k)
+        lists = {"vector": dense, "lexical": lexical}
+        for r in self.extra:
+            hits = r.search(query, self.candidates, document_ids)
+            if hits:
+                lists[r.name] = hits
+        fused = rrf_fuse(lists, k=self.rrf_k)
         if self.reranker is not None:
             fused = self.reranker.rerank(query, fused[: max(top_k * 3, 15)])
         return fused[:top_k]

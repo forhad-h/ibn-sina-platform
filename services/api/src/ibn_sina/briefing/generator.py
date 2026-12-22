@@ -213,7 +213,7 @@ class BriefingGenerator:
         key_dates = self._key_dates(request, drafted, {s.chunk_id for s in sources}, source_number)
         _quote_cited_sentences(sources, sections, key_dates, evidence_text={
             p.chunk.id: p.chunk.content for d in drafted for p in d.passages})
-        overall = cls.highest([request.classification or "UNCLASS", *(s.classification for s in sources)])
+        overall = cls.highest([request.classification or cls.DEFAULT, *(s.classification for s in sources)])
         model_id = next((m for m in model_ids if m), getattr(self.writer, "name", ""))
         title = request.title or f"{_headline(request.topic)}: {template.name}"
         return Briefing(

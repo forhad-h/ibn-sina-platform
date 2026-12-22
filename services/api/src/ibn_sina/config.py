@@ -57,6 +57,19 @@ class Settings(BaseSettings):
     scheduler_enabled: bool = False  # run due briefing schedules from the API process
     scheduler_interval_seconds: int = Field(default=30, ge=5)
 
+    # Entities and the entity graph (Phase 3). The rule-based extractor needs nothing; "gliner" and "spacy"
+    # need the [ner] extra and a downloaded model; "anthropic" uses Claude (ANTHROPIC_API_KEY).
+    entities_enabled: bool = True  # extract entities when documents are uploaded
+    entity_extractor: Literal["rules", "gliner", "spacy", "anthropic"] = "rules"
+    entity_extraction_effort: Literal["low", "medium", "high", "xhigh", "max"] = "low"
+    gliner_model: str = "urchade/gliner_multi-v2.1"
+    gliner_threshold: float = 0.5
+    spacy_model: str = "en_core_web_sm"
+    entity_linker: Literal["none", "wikidata"] = "none"  # wikidata sends entity names to wikidata.org
+    wikidata_url: str = "https://www.wikidata.org/w/api.php"
+    graph_retrieval: bool = True  # add passages about entities named in a question to hybrid retrieval
+    graph_retrieval_max_document_share: float = Field(default=0.5, gt=0, le=1)
+
 
 @lru_cache
 def get_settings() -> Settings:
