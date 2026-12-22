@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
+from ibn_sina.agent import ResearchAgent, build_runner
 from ibn_sina.briefing.artifacts import LocalArtifactStore
 from ibn_sina.briefing.generator import BriefingGenerator
 from ibn_sina.briefing.service import BriefingService
@@ -17,6 +19,7 @@ from ibn_sina.entities.service import EntityService
 from ibn_sina.entities.store import GraphStore, MemoryGraphStore
 from ibn_sina.ingest import Ingestor
 from ibn_sina.llm import LLM, build_llm
+from ibn_sina.positions import MemoryPositionStore, PositionStore
 from ibn_sina.rag.pipeline import RagPipeline
 from ibn_sina.retrieval import HybridRetriever, Reranker, build_reranker
 from ibn_sina.store import Store, build_store
@@ -34,6 +37,8 @@ class Services:
     pipeline: RagPipeline
     briefings: BriefingService
     entities: EntityService
+    positions: PositionStore
+    agent: ResearchAgent
 
     def close(self) -> None:
         self.store.close()
@@ -42,7 +47,7 @@ class Services:
 def build_services(settings: Settings, *, store: Store | None = None, embedder: Embedder | None = None,
                    llm: LLM | None = None, reranker: Reranker | None = None, check_schema: bool = True,
                    writer: BriefingWriter | None = None, pdf: bool | None = None,
-                   entity_extractor: EntityExtractor | None = None) -> Services:
+                   entity_extractor: EntityExtractor | None = None, agent_runner: Any | None = None) -> Services:
     embedder = embedder or build_embedder(settings)
     store = store or build_store(settings)
     if check_schema:
@@ -63,6 +68,9 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
         store, BriefingGenerator(store, retriever, writer or writer_for(llm)),
         LocalArtifactStore(settings.data_dir), signer, watermark=settings.briefing_watermark, pdf=pdf,
     )
+    positions = build_position_store(store)
+    agent = ResearchAgent(store, retriever, entities, positions, agent_runner or build_runner(settings, llm),
+                          settings.top_k, settings.history_turns)
     return Services(
         settings=settings, store=store, embedder=embedder, reranker=reranker, llm=llm,
         ingestor=ingestor,
@@ -70,6 +78,8 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
         pipeline=RagPipeline(store, retriever, llm, settings.top_k, settings.history_turns),
         briefings=briefings,
         entities=entities,
+        positions=positions,
+        agent=agent,
     )
 
 
@@ -80,6 +90,15 @@ def build_graph_store(store: Store) -> GraphStore:
 
         return PgGraphStore(pool)
     return MemoryGraphStore()
+
+
+def build_position_store(store: Store) -> PositionStore:
+    pool = getattr(store, "pool", None)
+    if pool is not None:
+        from ibn_sina.positions import PgPositionStore
+
+        return PgPositionStore(pool)
+    return MemoryPositionStore()
 
 
 def _linker(settings: Settings):

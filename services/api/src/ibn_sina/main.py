@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ibn_sina import __version__
+from ibn_sina.api.agent import router as agent_router
 from ibn_sina.api.briefings import router as briefing_router
 from ibn_sina.api.entities import router as entity_router
 from ibn_sina.api.routes import router
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(router)
     app.include_router(briefing_router)
     app.include_router(entity_router)
+    app.include_router(agent_router)
 
     index_html = resources.files("ibn_sina.web").joinpath("index.html").read_text()
 

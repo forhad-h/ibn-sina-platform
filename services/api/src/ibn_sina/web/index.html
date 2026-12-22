@@ -14,6 +14,12 @@
             --accent: #7aa7ff; --accent-soft: #1e2c44; --warn: #f0b45c; --warn-soft: #3a2c14; }
   }
   * { box-sizing: border-box; }
+  .research { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; white-space: nowrap; }
+  .steps { margin: 0 0 8px; padding: 0; font-size: 12.5px; color: var(--muted); }
+  .steps li { padding: 2px 0; }
+  .steps li.err { color: var(--warn); }
+  .steps code { font-size: 12px; }
+  .source .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
   header { padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: baseline; gap: 12px; }
   header h1 { font-size: 17px; margin: 0; }
@@ -106,7 +112,10 @@
     <div id="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
       <textarea id="q" placeholder="Ask about your documents…" required></textarea>
-      <button class="primary" id="send">Ask</button>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch">
+        <button class="primary" id="send">Ask</button>
+        <label class="research" title="Answer with tools: documents, the entity graph and vessel or aircraft tracks"><input type="checkbox" id="research"> Research</label>
+      </div>
     </form>
   </section>
   <section id="briefings" hidden>
@@ -267,12 +276,84 @@ function addMessage(role, content) {
   return msg;
 }
 
+// Research mode (Phase 2): the assistant calls tools and the steps stream in as server-sent events.
+const TOOL_LABELS = { search_documents: "Searching the documents", find_entities: "Looking up entities",
+  entity_profile: "Reading the entity profile", entity_connection: "Tracing connections",
+  track_positions: "Reading position reports" };
+
+function showAgentSources(resp, highlight) {
+  const box = $("#source-list");
+  box.replaceChildren();
+  const cited = new Set(resp.cited);
+  const sources = resp.sources.filter(s => cited.has(s.n));
+  if (!sources.length) { box.append(el("p", { class: "empty" }, "This answer cites no sources.")); return; }
+  const KIND = { passage: "document passage", fact: "entity fact", relation: "relation evidence", position: "position report" };
+  for (const s of sources) {
+    box.append(el("div", { class: "source" + (s.n === highlight ? " active" : ""), id: `src-${s.n}` },
+      el("div", { class: "kind" }, KIND[s.kind] || s.kind),
+      el("div", { class: "title" }, `[${s.n}] ${s.title}`), el("div", { class: "text" }, s.text)));
+  }
+  if (highlight) document.getElementById(`src-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function research(question, pending) {
+  const bubble = pending.querySelector(".bubble");
+  const steps = el("ul", { class: "steps" });
+  bubble.replaceChildren(steps, el("span", {}, "Planning…"));
+  const res = await fetch("/api/agent/stream", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, conversation_id: conversationId }) });
+  if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail; } catch {} throw new Error(d); }
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "", final = null;
+  const items = {};
+  const handle = (ev) => {
+    if (ev.type === "tool_call") {
+      items[ev.id] = el("li", {}, `${TOOL_LABELS[ev.name] || ev.name}` + (ev.label ? `: ${ev.label}` : "") + " …");
+      steps.append(items[ev.id]);
+    } else if (ev.type === "tool_result" && items[ev.id]) {
+      items[ev.id].textContent = items[ev.id].textContent.replace(/ …$/, "") + (ev.error ? ` (failed: ${ev.error})` : ev.empty ? " (nothing found)" : ` (${ev.sources.length} source${ev.sources.length === 1 ? "" : "s"})`);
+      if (ev.error) items[ev.id].classList.add("err");
+    } else if (ev.type === "answer") { final = ev; }
+    else if (ev.type === "error") { throw new Error(ev.detail); }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = block.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("\n");
+      if (data) handle(JSON.parse(data));
+    }
+  }
+  if (!final) throw new Error("the answer did not arrive");
+  conversationId = final.conversation_id;
+  bubble.replaceChildren(steps, renderAnswer(final.answer, (n) => showAgentSources(final, n)));
+  const v = final.verification;
+  if (!v.abstained && !v.verified) {
+    const why = [v.uncited_sentences.length ? `${v.uncited_sentences.length} sentence(s) without a source` : null,
+      v.unsupported_values.length ? `values not found in the cited sources: ${v.unsupported_values.map(u => u.value).join(", ")}` : null,
+      v.invalid_citations.length ? `removed citations to unknown sources` : null].filter(Boolean).join("; ");
+    pending.append(el("div", { class: "note" }, `Verification: ${why || "no supporting source cited"}. Treat this answer with care.`));
+  }
+  if (v.tools_failed.length) pending.append(el("div", { class: "note" }, `Some tools failed: ${v.tools_failed.join(", ")}.`));
+  pending.append(el("div", { class: "stats" }, `${final.model_id} · ${final.latency_ms} ms · ${final.steps.length} tool call(s) · ${final.cited.length} source(s)` + (v.verified ? " · verified" : "")));
+  showAgentSources(final);
+}
+
 $("#ask").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const question = $("#q").value.trim();
   if (!question) return;
   $("#q").value = ""; $("#send").disabled = true;
   addMessage("user", question);
+  if ($("#research").checked) {
+    const pending = addMessage("assistant", "Planning…");
+    try { await research(question, pending); }
+    catch (e) { pending.querySelector(".bubble").append(el("div", {}, `Error: ${e.message}`)); }
+    finally { $("#send").disabled = false; $("#q").focus(); }
+    return;
+  }
   const pending = addMessage("assistant", "Searching the documents…");
   try {
     const resp = await api("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, conversation_id: conversationId }) });

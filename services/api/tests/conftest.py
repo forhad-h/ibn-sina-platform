@@ -27,7 +27,7 @@ def memory_settings(**overrides) -> Settings:
 
 def ingest_samples(services: Services) -> None:
     for f in sorted(SAMPLES.iterdir()):
-        if f.name != "README.md":
+        if f.is_file() and f.name != "README.md":
             services.ingestor.ingest_bytes(f.name, f.read_bytes())
 
 

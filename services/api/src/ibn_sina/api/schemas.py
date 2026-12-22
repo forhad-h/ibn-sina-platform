@@ -114,3 +114,4 @@ class MessageOut(BaseModel):
     model_id: str | None
     latency_ms: int | None
     created_at: str
+    tool_calls: list[dict[str, Any]] | None = None

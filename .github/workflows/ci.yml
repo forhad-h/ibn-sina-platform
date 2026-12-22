@@ -81,6 +81,19 @@ jobs:
           --min-entity-recall 0.85 --min-entity-precision 0.85 --min-merge-accuracy 0.85
           --min-distinct-accuracy 1.0 --min-relation-recall 0.7 --min-relation-precision 0.85
           --min-evidence-coverage 1.0 --min-lookup-accuracy 0.75
+      - name: "Research assistant eval gate (offline planner)"
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: |
+          ibn-sina eval-agent --output agent-eval-report.json \
+            --min-tool-accuracy 0.95 --min-fact-recall 0.95 --min-source-accuracy 0.95 \
+            --min-citation-validity 1.0 --min-verified-rate 0.95 --min-abstention-accuracy 1.0
+          ibn-sina eval-agent --dataset eval/datasets/msma-agent-rephrased.jsonl \
+            --output agent-rephrased-eval-report.json \
+            --min-tool-accuracy 0.9 --min-fact-recall 0.9 --min-source-accuracy 0.8 \
+            --min-citation-validity 1.0 --min-verified-rate 0.9 --min-abstention-accuracy 1.0
       - name: Shared contracts still match the pinned bayt-al-hikma release
         working-directory: .
         run: python scripts/check_shared_spec.py
@@ -93,6 +106,8 @@ jobs:
             briefing-eval-report.json
             entity-eval-report.json
             holdout-entity-eval-report.json
+            agent-eval-report.json
+            agent-rephrased-eval-report.json
 
   docker:
     runs-on: ubuntu-latest
@@ -119,6 +134,16 @@ jobs:
           grep -q '"name":"Kestrel Dawn"' /tmp/entities.json
           eid=$(python3 -c 'import json; print(json.load(open("/tmp/entities.json"))["items"][0]["id"])')
           curl -fsS "http://localhost:8000/api/entities/$eid/dossier" | grep -q 'owned_by'
+          docker compose exec -T api ibn-sina positions import --file samples/tracks
+          curl -fsS http://localhost:8000/api/positions/stats | grep -q '"fixes":104'
+          curl -fsS -X POST http://localhost:8000/api/agent -H 'content-type: application/json' \
+            -d '{"question":"Where was the Kestrel Dawn last seen?"}' | tee /tmp/agent.json
+          grep -q '2026-03-02 09:00 UTC' /tmp/agent.json
+          grep -q '"verified":true' /tmp/agent.json
+          curl -fsSN -X POST http://localhost:8000/api/agent/stream -H 'content-type: application/json' \
+            -d '{"question":"Who owns the Kestrel Dawn?"}' | tee /tmp/agent-stream.txt
+          grep -q 'event: tool_call' /tmp/agent-stream.txt
+          grep -q 'Varrow Shipping Ltd' /tmp/agent-stream.txt
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher

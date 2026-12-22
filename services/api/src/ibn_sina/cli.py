@@ -300,6 +300,114 @@ def cmd_reindex(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_tracks(services: Services, path: str) -> None:
+    from ibn_sina.positions import ingest, load_jsonl
+
+    p = Path(path)
+    files = sorted(p.rglob("*.jsonl")) if p.is_dir() else [p]
+    for f in files:
+        ingest(services.positions, load_jsonl(f.read_text()))
+
+
+def cmd_positions(args: argparse.Namespace) -> int:
+    from ibn_sina.positions import InvalidPositionEvent, ingest, load_jsonl
+
+    services = build_services(Settings())
+    try:
+        if args.action == "import":
+            if not args.file:
+                raise SystemExit("import needs --file (JSON Lines of position events v1)")
+            files = sorted(Path(args.file).rglob("*.jsonl")) if Path(args.file).is_dir() else [Path(args.file)]
+            for f in files:
+                try:
+                    report = ingest(services.positions, load_jsonl(f.read_text()))
+                except InvalidPositionEvent as exc:
+                    print(f"{f}: {exc}", file=sys.stderr)
+                    return 1
+                print(f"{f}: {report.accepted} new, {report.duplicates} duplicates, {len(report.rejected)} rejected")
+                for r in report.rejected[:20]:
+                    print(f"  line {r['index'] + 1}: {'; '.join(r['errors'])}", file=sys.stderr)
+            return 0
+        if args.action == "stats":
+            print(json.dumps(services.positions.stats()))
+            return 0
+        if not args.query:
+            raise SystemExit("show needs an entity name, id, MMSI or IMO")
+        from ibn_sina.agent.tools import Toolbox, ToolError
+
+        box = Toolbox(services.store, services.retriever, services.entities, services.positions)
+        try:
+            out = box.run("track_positions", {"entity": args.query, "limit": args.limit})
+        except ToolError:
+            out = box.run("track_positions", {"external_id": args.query, "limit": args.limit})
+        print(out.text)
+        return 0
+    finally:
+        services.close()
+
+
+def cmd_agent(args: argparse.Namespace) -> int:
+    services = build_services(Settings())
+    try:
+        def show(event: dict) -> None:
+            if args.json:
+                return
+            if event["type"] == "plan":
+                print(f"plan: {', '.join(s['tool'] for s in event['steps'])}", file=sys.stderr)
+            elif event["type"] == "tool_call":
+                print(f"-> {event['name']} {json.dumps(event['input'])}", file=sys.stderr)
+            elif event["type"] == "tool_result":
+                print(f"   {event['summary']}", file=sys.stderr)
+
+        result = services.agent.run(args.question, persist=False, emit=show)
+    finally:
+        services.close()
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2, default=str))
+        return 0
+    print(result.text)
+    cited = [s for s in result.sources if s.n in result.cited]
+    if cited:
+        print()
+    for s in cited:
+        print(f"[{s.n}] {s.title}: {s.text[:160]}")
+    v = result.verification
+    print(f"\nverified: {'yes' if v['verified'] else 'no'}"
+          + (f"; uncited: {len(v['uncited_sentences'])}" if v["uncited_sentences"] else "")
+          + (f"; unsupported values: {len(v['unsupported_values'])}" if v["unsupported_values"] else "")
+          + (f"; tools failed: {', '.join(v['tools_failed'])}" if v["tools_failed"] else ""))
+    return 0
+
+
+def cmd_eval_agent(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.agent import AGENT_METRICS, load_agent_dataset, run_agent_eval
+
+    settings = Settings().model_copy(update={"store": "memory"})
+    services = build_services(settings)
+    try:
+        ingest_paths(services, [args.corpus], quiet=True)
+        if args.tracks:
+            _load_tracks(services, args.tracks)
+        report = run_agent_eval(services.agent, services.store, load_agent_dataset(args.dataset),
+                                suite=Path(args.dataset).stem)
+    finally:
+        services.close()
+    for r in report.results:
+        mark = "PASS" if r.passed else "FAIL"
+        print(f"{mark} {r.id} {r.tools}" + ("" if r.passed else f"  {r.problems}"))
+    print(f"\n{report.suite}: {report.total} questions, runner {report.runner}")
+    for name in AGENT_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in AGENT_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ibn-sina", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -382,6 +490,29 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ENTITY_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_entities)
+
+    p = sub.add_parser("positions", help="position events v1 from upstream feeds: import, show, stats")
+    p.add_argument("action", choices=["import", "show", "stats"])
+    p.add_argument("query", nargs="?", help="show: entity name or id, MMSI, ICAO24 or IMO")
+    p.add_argument("--file", help="import: JSON Lines file (or folder of .jsonl files) of position events v1")
+    p.add_argument("--limit", type=int, default=200)
+    p.set_defaults(func=cmd_positions)
+
+    p = sub.add_parser("agent", help="ask the research assistant (tool use over documents, entities, tracks)")
+    p.add_argument("question")
+    p.add_argument("--json", action="store_true", help="print the answer, sources, steps and verification as JSON")
+    p.set_defaults(func=cmd_agent)
+
+    p = sub.add_parser("eval-agent", help="score the research assistant on a question set")
+    p.add_argument("--dataset", default="eval/datasets/msma-agent.jsonl")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--tracks", default="samples/tracks", help="position events loaded before the run ('' for none)")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.agent import AGENT_METRICS
+
+    for name in AGENT_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_agent)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)
