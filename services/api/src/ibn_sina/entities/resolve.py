@@ -235,7 +235,12 @@ class Resolver:
         groups: dict[int, list[int]] = defaultdict(list)
         for i in range(len(self._mentions)):
             groups[self._find(i)].append(i)
-        # Stable IDs: biggest clusters choose first among the IDs their mentions had.
+        # Stable IDs: biggest clusters choose first among the IDs their mentions had. A mention extracted again
+        # (rebuild, a re-indexed document) has no ID yet, so its name key points at the entity that held it.
+        key_owner: dict[str, str] = {}
+        for ent in existing.values():
+            for k in ent.metadata.get("keys", []):
+                key_owner.setdefault(k, ent.id)
         taken: set[str] = set()
         ordered = sorted(groups.items(), key=lambda kv: -len(kv[1]))
         entities: list[Entity] = []
@@ -243,7 +248,9 @@ class Resolver:
         now = utcnow()
         for root, idx in ordered:
             ms = [self._mentions[i] for i in idx]
-            prior = Counter(m.entity_id for m in ms if m.entity_id and m.entity_id not in taken)
+            prior = Counter(pid for m, i in zip(ms, idx, strict=True)
+                            if (pid := m.entity_id or key_owner.get(f"{m.entity_type}:{self._norm[i]}"))
+                            and pid not in taken)
             eid = prior.most_common(1)[0][0] if prior else new_id()
             taken.add(eid)
             cluster = self._clusters[root]

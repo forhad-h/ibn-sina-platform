@@ -139,8 +139,7 @@ class EntityService:
     def resolve(self) -> list[Entity]:
         with self.graph.lock():
             mentions = self.graph.all_mentions()
-            prior_ids = list({m.entity_id for m in mentions if m.entity_id})
-            existing = self.graph.get_entities(prior_ids)
+            existing = {e.id: e for e in self.graph.list_entities(limit=10_000_000)[0]}
             entities, assignment = self.resolver.resolve(mentions, self.graph.list_overrides(), existing)
             for e in entities:
                 old = existing.get(e.id)

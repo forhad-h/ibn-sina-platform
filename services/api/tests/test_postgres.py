@@ -100,3 +100,42 @@ def test_briefings_and_schedules_in_postgres(pg):
 
     pg.briefings.delete(record.id)
     assert pg.store.list_briefings() == []
+
+
+def test_entity_graph_in_postgres(pg):
+    for name in ("msma-incident-report-ir-2026-017.md", "selwyn-harbour-gazette-2026-03-12.md",
+                 "msma-maritime-watchlist-2026-q1.md", "port-selwyn-arrivals-february-2026.html"):
+        pg.ingestor.ingest_bytes(name, (SAMPLES / name).read_bytes())
+    ent = pg.entities
+    kd = ent.search("9481738")[0][0]
+    assert kd.canonical_name == "Kestrel Dawn" and kd.document_count == 4 and "Northern Gale" in kd.aliases
+    assert ent.search("MV Kestrel Dawn")[0][0].id == kd.id
+    d = ent.dossier(kd.id, summary=False)
+    owner = next(r for r in d["relations"] if r["type"] == "owned_by")
+    assert owner["entity"]["name"].startswith("Varrow") and owner["evidence"][0]["chunk_id"]
+    first_id = kd.id
+
+    # Entity IDs survive re-resolution and rebuilds.
+    ent.rebuild()
+    assert ent.search("Kestrel Dawn")[0][0].id == first_id
+
+    # Analyst decisions and feeds persist in Postgres.
+    anton, anna = ent.search("Anton Brask")[0][0], ent.search("Anna Brask")[0][0]
+    ent.merge(anton.id, anna.id)
+    assert ent.search("Anna Brask")[0][0].id == ent.search("Anton Brask")[0][0].id
+    assert len(ent.overrides()) == 1
+    ent.delete_override(ent.overrides()[0].id)
+    assert ent.search("Anna Brask")[0][0].id != ent.search("Anton Brask")[0][0].id
+    ent.import_feed("registry", [{"id": "R-1", "type": "vessel", "name": "KESTREL DAWN",
+                                  "identifiers": {"imo": "9481738"}, "attributes": {"flag": "Kelmara"}}])
+    d = ent.dossier(first_id, summary=False)
+    assert d["sources"]["feeds"] == ["feed:registry"]
+    assert any(f["key"] == "flag" for f in d["facts"])
+
+    # Deleting a document removes what came from it (cascade) and its now-empty entities.
+    gazette = next(doc for doc in pg.store.list_documents() if doc.title.startswith("Tanker owner"))
+    assert pg.store.delete_document(gazette.id)
+    ent.on_document_deleted(gazette.id)
+    assert ent.search("Mira Talvik")[0] == []
+    assert ent.stats()["entities"] > 10
+    assert ent.subgraph(first_id)["nodes"]
