@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ibn_sina.agent import TOOL_SPECS
-from ibn_sina.agent.tools import ToolError, Toolbox
+from ibn_sina.agent.tools import Toolbox, ToolError
 from ibn_sina.api.routes import _check_uuid, _svc
 from ibn_sina.positions import InvalidPositionEvent, ingest, load_jsonl
 from ibn_sina.rag.pipeline import ConversationNotFound

@@ -333,7 +333,7 @@ def cmd_positions(args: argparse.Namespace) -> int:
             return 0
         if not args.query:
             raise SystemExit("show needs an entity name, id, MMSI or IMO")
-        from ibn_sina.agent.tools import ToolError, Toolbox
+        from ibn_sina.agent.tools import Toolbox, ToolError
 
         box = Toolbox(services.store, services.retriever, services.entities, services.positions)
         try:

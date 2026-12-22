@@ -11,7 +11,8 @@ from ibn_sina.services import build_services
 def client():
     svc = build_services(memory_settings())
     with TestClient(create_app(services=svc)) as c:
-        files = [("files", (f.name, f.read_bytes())) for f in sorted(SAMPLES.iterdir()) if f.name != "README.md"]
+        files = [("files", (f.name, f.read_bytes())) for f in sorted(SAMPLES.iterdir())
+                 if f.is_file() and f.name != "README.md"]
         assert c.post("/api/documents", files=files).status_code == 200
         yield c
 

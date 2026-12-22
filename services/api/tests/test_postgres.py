@@ -20,7 +20,7 @@ def pg():
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
                      "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
-                     "entity_feed_records, entity_overrides, entities CASCADE")
+                     "entity_feed_records, entity_overrides, entities, position_events CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -139,3 +139,26 @@ def test_entity_graph_in_postgres(pg):
     assert ent.search("Mira Talvik")[0] == []
     assert ent.stats()["entities"] > 10
     assert ent.subgraph(first_id)["nodes"]
+
+
+def test_positions_and_agent_in_postgres(pg):
+    from conftest import REPO
+
+    from ibn_sina.positions import ingest, load_jsonl
+
+    events = load_jsonl((REPO / "samples" / "tracks" / "msma-ais-2026-03.jsonl").read_text())
+    report = ingest(pg.positions, events)
+    assert report.accepted == 95 and not report.rejected
+    assert ingest(pg.positions, events[:5]).duplicates == 5
+    assert pg.positions.stats() == {"fixes": 95, "assets": 3}
+    fixes = pg.positions.query([("vessel", "538009112")], limit=500)
+    assert len(fixes) == 42 and fixes[0].ts > fixes[-1].ts
+    assert len(pg.positions.query([], imos=["9372212"])) == 28
+    assert pg.positions.query([(None, "538009112")], bbox=(170, -10, -170, 10)) == []
+
+    pg.ingestor.ingest_bytes("msma-incident-report-ir-2026-017.md",
+                             (SAMPLES / "msma-incident-report-ir-2026-017.md").read_bytes())
+    result = pg.agent.run("When did the Kestrel Dawn go dark?")
+    assert "2026-03-01 22:40 UTC" in result.text and result.verification["verified"]
+    stored = pg.store.get_messages(result.conversation_id)[-1]
+    assert stored.tool_calls[0]["name"] == "track_positions" and stored.citations

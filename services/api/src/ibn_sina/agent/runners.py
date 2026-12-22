@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from ibn_sina.agent.tools import TOOL_SPECS, ToolError, Toolbox, ToolOutput
+from ibn_sina.agent.tools import TOOL_SPECS, Toolbox, ToolError, ToolOutput
 from ibn_sina.llm import LLM
 
 log = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ class ClaudeRunner:
         validators = {t["name"]: Draft202012Validator(t["input_schema"]) for t in TOOL_SPECS}
         messages: list[Any] = [*history, {"role": "user", "content": question}]
         model_id = self.name
-        for step in range(self.max_steps):
+        for _ in range(self.max_steps):
             try:
                 with self._client.beta.messages.stream(
                     model=self.model, max_tokens=self.max_tokens, system=SYSTEM, messages=messages,
@@ -204,8 +204,9 @@ class OfflinePlanner:
             return out.text
         d = out.data
         last = d["last"]
+        when = last["ts"][:16].replace("T", " ")
         text = (f"The latest position report puts {d['entity']} at {_coord(last['lat'], 'NS')}, "
-                f"{_coord(last['lon'], 'EW')} on {last['ts'][:16].replace('T', ' ')} UTC {self._cite([d['last_ref']])}.")
+                f"{_coord(last['lon'], 'EW')} on {when} UTC {self._cite([d['last_ref']])}.")
         for gap, ref in zip(d["gaps"], d["gap_refs"], strict=False):
             dark = ", longer than six hours" if gap["hours"] > 6 else ""
             text += (f" It sent no position reports for {_hours(gap['hours'])}{dark}, from {gap['from']} to "

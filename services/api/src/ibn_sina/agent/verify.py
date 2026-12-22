@@ -44,7 +44,7 @@ def verify(text: str, sources: list[Source], tool_log: list[dict[str, Any]]) -> 
     cited: list[int] = []
     for sent in sentences(cleaned):
         refs = [int(n) for g in _MARKERS.findall(sent) for n in re.split(r"[,;]", g)]
-        body = _MARKERS.sub("", sent).strip()
+        body = re.sub(r"\s+([.,;:!?])", r"\1", _MARKERS.sub("", sent)).strip()
         if not refs:
             if len(body.split()) >= 4 and not any(h in body.lower() for h in NOT_FOUND_HINTS):
                 uncited.append(body)
