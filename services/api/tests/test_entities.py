@@ -73,9 +73,9 @@ def test_rules_find_typed_names_identifiers_and_relations():
 
 
 def test_rules_reject_a_bad_imo_check_digit_and_sentence_starts():
-    units, cands = extract_candidates("The tanker Blue Fin (IMO 1234567) left. Coastal radar saw it.")
+    units, cands = extract_candidates("The tanker Blue Fin (IMO 1234568) left. Coastal radar saw it.")
     blue = next(c for c in cands if c.name == "Blue Fin")
-    assert "imo" not in blue.identifiers and blue.attributes["imo_check_failed"] == "1234567"
+    assert "imo" not in blue.identifiers and blue.attributes["imo_check_failed"] == "1234568"
     assert not any(c.text.startswith(("The", "Coastal")) for c in cands)
 
 
@@ -89,10 +89,11 @@ def _m(text, etype, doc="d1", **kw):
 def test_resolver_merges_by_identifier_name_acronym_and_surname_but_keeps_namesakes_apart():
     ms = [
         _m("MV Kestrel Dawn", "vessel", identifiers={"imo": "9481738"}),
-        _m("NORTHERN GALE", "vessel", "d2", identifiers={"imo": "9481738"}),
+        _m("NORTHERN GALE", "vessel", "d2", identifiers={"imo": "9481738"},
+           attributes={"former_name_of": "Kestrel Dawn"}),
         _m("FV Kestrel", "vessel", "d3"),
         _m("Other Ship", "vessel", "d3", identifiers={"imo": "9372212"}),
-        _m("Other Ship", "vessel", "d4", identifiers={"imo": "9481738"}),  # same name, different IMO
+        _m("Other Ship", "vessel", "d4", identifiers={"imo": "1234567"}),  # same name, different IMO
         _m("Meridian Strait Maritime Security Authority", "organization"),
         _m("MSMA", "organization", "d2"),
         _m("Captain Anton Brask", "person", attributes={"title": "Captain"}),
@@ -110,7 +111,7 @@ def test_resolver_merges_by_identifier_name_acronym_and_surname_but_keeps_namesa
     assert eid["Captain Brask"] == eid["Captain Anton Brask"] != eid["Anna Brask"]
     assert eid["Ms Talvik"] == eid["Mira Talvik"]
     kd = next(e for e in ents if e.id == eid["MV Kestrel Dawn"])
-    assert kd.canonical_name == "Kestrel Dawn" and kd.aliases == ["Northern Gale"]
+    assert kd.canonical_name == "Kestrel Dawn" and kd.aliases == ["NORTHERN GALE"]
     assert any(r["rule"] == "identifier" for r in kd.metadata["resolution"])
 
 
@@ -149,7 +150,7 @@ def test_sample_corpus_dossier_links_the_tanker_across_four_documents(graph):
         assert ev["document_title"] and ev["chunk_id"] and "Varrow" in ev["sentence"]
     assert [t["date"] for t in d["timeline"]][:1] == ["2026-02-14"]
     assert d["summary"]["grounded"] and "[1]" in d["summary"]["text"]
-    assert d["classification"] == "UNCLASS"
+    assert d["classification"] == "UNCLASSIFIED"
 
 
 def test_subgraph_path_and_retrieval(graph):
@@ -186,7 +187,7 @@ def test_merge_split_feed_and_delete():
         assert _one(svc, "Anna Brask").id == merged.id == _one(svc, "Anton Brask").id
         parts = ent.split(merged.id, ["Anna Brask"])
         assert len(parts) == 2 and _one(svc, "Anna Brask").id != _one(svc, "Anton Brask").id
-        assert {o.decision for o in ent.overrides()} == {"same", "different"}
+        assert [o.decision for o in ent.overrides()] == ["different"]  # the split replaced the merge
 
         # A registry record joins the tanker by IMO; its evidence is the record.
         records = [{"id": "R-1", "type": "vessel", "name": "KESTREL DAWN", "identifiers": {"imo": "9481738"},

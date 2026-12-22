@@ -6,6 +6,7 @@ import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ibn_sina.briefing import classification as cls
 from ibn_sina.embeddings import Embedder
 from ibn_sina.ingest.chunker import chunk_pages
 from ibn_sina.ingest.extract import UnsupportedFileType, extract
@@ -30,7 +31,7 @@ class Ingestor:
 
     def ingest_bytes(self, filename: str, data: bytes, mime_type: str | None = None,
                      source: str = "user-upload", title: str | None = None,
-                     classification: str = "UNCLASS") -> IngestResult:
+                     classification: str = "UNCLASSIFIED") -> IngestResult:
         content_hash = hashlib.sha256(data).hexdigest()
         existing = self.store.find_document(source, content_hash)
         if existing is not None:
@@ -45,7 +46,7 @@ class Ingestor:
             id=new_id(), source=source, external_id=content_hash, title=title or extracted.title,
             mime_type=extracted.mime_type, content_hash=content_hash, body=extracted.text,
             metadata={"filename": filename, "pages": sum(1 for p in extracted.pages if p.number)},
-            classification=classification,
+            classification=cls.normalize(classification),
         )
         vectors = self.embedder.embed_documents([_embed_text(doc.title, s.content) for s in specs])
         chunks = [

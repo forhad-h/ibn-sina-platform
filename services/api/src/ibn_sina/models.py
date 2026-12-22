@@ -23,7 +23,7 @@ class Document:
     body: str
     url: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
-    classification: str = "UNCLASS"
+    classification: str = "UNCLASSIFIED"
     ingested_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     chunk_count: int = 0
 

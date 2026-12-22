@@ -42,7 +42,7 @@ class Statement:
     text: str
     citations: list[int]
     support: float = 0.0  # share of the claim's content words found in the passages it cites
-    classification: str = "UNCLASS"
+    classification: str = "UNCLASSIFIED"
     paragraph: int = 0
 
 
@@ -53,7 +53,7 @@ class Section:
     style: str  # 'bullets' or 'prose'
     statements: list[Statement] = field(default_factory=list)
     gap: str | None = None  # set when the documents had nothing for this section
-    classification: str = "UNCLASS"
+    classification: str = "UNCLASSIFIED"
 
     def paragraphs(self) -> list[list[Statement]]:
         groups: dict[int, list[Statement]] = {}
@@ -71,7 +71,7 @@ class Source:
     page: int | None
     section: str | None
     snippet: str
-    classification: str = "UNCLASS"
+    classification: str = "UNCLASSIFIED"
     filename: str | None = None
 
 

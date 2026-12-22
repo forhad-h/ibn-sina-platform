@@ -96,7 +96,7 @@
       <input type="file" id="file" multiple accept=".pdf,.txt,.md,.markdown,.html,.htm" hidden>
     </label>
     <div class="row" style="margin:0 0 8px"><label for="upload-class">Mark uploads as</label>
-      <select id="upload-class"><option>UNCLASS</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option>TOP SECRET</option></select></div>
+      <select id="upload-class"><option value="UNCLASSIFIED">UNCLASSIFIED</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option value="TOP_SECRET">TOP SECRET</option></select></div>
     <div id="upload-status"></div>
     <ul id="docs"></ul>
   </aside>
@@ -118,7 +118,7 @@
         <div class="row">
           <label>Template</label><select id="brief-template"><option value="">from the request</option></select>
           <label>Horizon (days)</label><input type="number" id="brief-days" min="1" max="3660" style="width:80px">
-          <label>At least</label><select id="brief-class"><option value="">UNCLASS</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option>TOP SECRET</option></select>
+          <label>At least</label><select id="brief-class"><option value="">UNCLASSIFIED</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option value="TOP_SECRET">TOP SECRET</option></select>
           <label><input type="checkbox" id="brief-scope"> only the ticked documents</label>
         </div>
       </form>
@@ -295,8 +295,10 @@ drop.addEventListener("dragleave", () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); upload([...e.dataTransfer.files]); });
 
 // Briefings -------------------------------------------------------------------------------------------
-const COLORS = { UNCLASS: "#007a33", CUI: "#502b85", CONFIDENTIAL: "#0033a0", SECRET: "#c8102e", "TOP SECRET": "#ff8c00" };
-const badge = (c) => { const b = el("span", { class: "badge" }, c === "UNCLASS" ? "UNCLASSIFIED" : c); b.style.background = COLORS[c] || "#444"; return b; };
+// Shared classification codes (bayt-al-hikma spec/classification-levels.json); older spellings still display.
+const COLORS = { UNCLASSIFIED: "#007a33", UNCLASS: "#007a33", CUI: "#502b85", CONFIDENTIAL: "#0033a0", SECRET: "#c8102e", TOP_SECRET: "#ff8c00", "TOP SECRET": "#ff8c00" };
+const BANNERS = { UNCLASS: "UNCLASSIFIED", TOP_SECRET: "TOP SECRET" };
+const badge = (c) => { const b = el("span", { class: "badge" }, BANNERS[c] || c); b.style.background = COLORS[c] || "#5b2c06"; return b; };
 
 function showTab(which) {
   const brief = which === "brief", ent = which === "ent", chat = which === "chat";

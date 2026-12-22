@@ -1,5 +1,9 @@
 """Classification levels, banners and portion marks.
 
+The vocabulary is the one every platform shares: ``spec/classification-levels.json`` from bayt-al-hikma
+(codes UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET, TOP_SECRET, with aliases such as UNCLASS, U, TS and
+"TOP SECRET"). Labels are matched case-insensitively with spaces, hyphens and underscores treated alike.
+
 A briefing is classified at the highest level of any document it cites, or higher if the requester asks
 for it; it is never classified lower than its sources. Each paragraph carries a portion mark for the
 highest level among the sources it cites. Labels that are not recognised rank above every known level,
@@ -8,7 +12,10 @@ so an unfamiliar caveat errs on the side of protection and is shown verbatim.
 
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass
+from importlib import resources
 
 
 @dataclass(frozen=True)
@@ -19,39 +26,41 @@ class Level:
     color: str  # banner colour, following common US marking conventions
 
 
-_LEVELS = {
-    "UNCLASS": Level(0, "UNCLASSIFIED", "U", "#007a33"),
-    "CUI": Level(1, "CUI", "CUI", "#502b85"),
-    "CONFIDENTIAL": Level(2, "CONFIDENTIAL", "C", "#0033a0"),
-    "SECRET": Level(3, "SECRET", "S", "#c8102e"),
-    "TOP SECRET": Level(4, "TOP SECRET", "TS", "#ff8c00"),
-}
-_ALIASES = {
-    "U": "UNCLASS", "UNCLASSIFIED": "UNCLASS", "UNCLAS": "UNCLASS", "OFFICIAL": "UNCLASS",
-    "C": "CONFIDENTIAL", "S": "SECRET", "TS": "TOP SECRET", "TOP_SECRET": "TOP SECRET", "TOPSECRET": "TOP SECRET",
-}
+_SPEC = json.loads(resources.files("ibn_sina.spec").joinpath("classification-levels.json").read_text())
+
+
+def _key(label: str) -> str:
+    return re.sub(r"[\s_-]+", " ", label.strip().upper())
+
+
+_LEVELS = {lv["code"]: Level(lv["rank"], lv["banner"], lv["portion"], lv["color"]) for lv in _SPEC["levels"]}
+_BY_KEY = {_key(code): code for code in _LEVELS}
+_BY_KEY.update({_key(alias): code for alias, code in _SPEC["aliases"].items()})
+_UNKNOWN_COLOR = _SPEC["unknown"]["color"]
 LEVEL_NAMES = tuple(_LEVELS)
+DEFAULT = "UNCLASSIFIED"
 
 
 def normalize(label: str | None) -> str:
-    """Canonical label: one of LEVEL_NAMES, or the upper-cased label itself when it is not recognised."""
-    key = " ".join((label or "UNCLASS").upper().replace("-", " ").split())
-    key = _ALIASES.get(key, key)
-    return key or "UNCLASS"
+    """Canonical code (one of LEVEL_NAMES), or the label itself, upper-cased, when it is not recognised."""
+    key = _key(label or "")
+    if not key:
+        return DEFAULT
+    return _BY_KEY.get(key, key)
 
 
 def level(label: str | None) -> Level:
-    key = normalize(label)
-    known = _LEVELS.get(key)
+    code = normalize(label)
+    known = _LEVELS.get(code)
     if known:
         return known
     # Unknown labels outrank every known level and are displayed as given.
-    return Level(len(_LEVELS), key, key, "#5b2c06")
+    return Level(len(_LEVELS), code, code, _UNKNOWN_COLOR)
 
 
 def highest(labels) -> str:
-    """The most restrictive of the labels (UNCLASS when there are none)."""
-    best = "UNCLASS"
+    """The most restrictive of the labels (UNCLASSIFIED when there are none)."""
+    best = DEFAULT
     for label in labels:
         if level(label).rank > level(best).rank:
             best = normalize(label)

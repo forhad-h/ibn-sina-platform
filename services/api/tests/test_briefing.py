@@ -47,7 +47,7 @@ def test_every_statement_cites_a_source_that_supports_it(gnss):
     assert "142 GNSS spoofing incidents" in text and "38 percent" in text
     # Each cited source quotes text that is really in its passage.
     for src in gnss.sources:
-        assert src.snippet and src.filename and src.classification == "UNCLASS"
+        assert src.snippet and src.filename and src.classification == "UNCLASSIFIED"
 
 
 def test_briefing_structure_dates_gaps_and_figures(gnss):
@@ -95,7 +95,7 @@ def test_classification_rises_with_the_sources():
                                                       classification="CONFIDENTIAL"))
         assert b.classification == "SECRET"
         secret = [st for s in b.sections for st in s.statements if st.classification == "SECRET"]
-        assert secret and all(st.classification == "UNCLASS" or st in secret for s in b.sections
+        assert secret and all(st.classification == "UNCLASSIFIED" or st in secret for s in b.sections
                               for st in s.statements)
         html = render.render_html(b)
         assert ">SECRET<" in html and "(S)" in html

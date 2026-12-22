@@ -158,13 +158,19 @@ class ModelAssistedExtractor(RuleExtractor):
 
     def candidates(self, content: str, gazetteer: dict[str, str]) -> tuple[list[Unit], list[Candidate]]:
         unit_list, rule_cands = extract_candidates(content, gazetteer)
-        found = list(rule_cands)
+        typed = [r for r in rule_cands if r.method != "gazetteer"]
+        found = list(typed)
+        model: list[Candidate] = []
         for c in self.detector.detect(content):
-            if any(r.start < c.end and c.start < r.end for r in rule_cands):
+            if any(r.start < c.end and c.start < r.end for r in typed):
                 continue  # the rules' typed span (with its prefix or identifier) wins
             c.unit = _unit_of(unit_list, c.start)
             if c.unit >= 0:
-                found.append(c)
+                model.append(c)
+        found += model
+        # A gazetteer hit only fills a gap that neither the rules nor the model covered.
+        found += [g for g in rule_cands if g.method == "gazetteer"
+                  and not any(c.start < g.end and g.start < c.end for c in found)]
         return unit_list, sorted(found, key=lambda c: c.start)
 
 

@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS documents (
   content_hash TEXT NOT NULL,
   body TEXT,
   metadata JSONB DEFAULT '{}',
-  classification TEXT DEFAULT 'UNCLASS',
+  classification TEXT DEFAULT 'UNCLASSIFIED',
   ingested_at TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE(source, external_id)
 );
@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS document_chunks (
   metadata JSONB DEFAULT '{}',
   content_tsv TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', content)) STORED
 );
+-- Shared classification codes (bayt-al-hikma): older rows may say UNCLASS, which still reads as UNCLASSIFIED.
+ALTER TABLE documents ALTER COLUMN classification SET DEFAULT 'UNCLASSIFIED';
 CREATE INDEX IF NOT EXISTS document_chunks_doc ON document_chunks (document_id, chunk_index);
 CREATE INDEX IF NOT EXISTS document_chunks_tsv ON document_chunks USING gin (content_tsv);
 
@@ -45,7 +47,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL,
   title TEXT,
-  classification TEXT DEFAULT 'UNCLASS',
+  classification TEXT DEFAULT 'UNCLASSIFIED',
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );

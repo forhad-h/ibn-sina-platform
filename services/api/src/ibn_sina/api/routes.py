@@ -13,6 +13,7 @@ from ibn_sina.api.schemas import (
     MessageOut,
     UploadResult,
 )
+from ibn_sina.briefing import classification as cls
 from ibn_sina.ingest import UnsupportedFileType
 from ibn_sina.rag.pipeline import ConversationNotFound
 from ibn_sina.services import Services
@@ -48,10 +49,10 @@ def health(request: Request) -> dict:
 
 @router.post("/documents", response_model=list[UploadResult])
 async def upload_documents(request: Request, files: list[UploadFile] = File(...),
-                           classification: str = Form("UNCLASS", max_length=64)) -> list[UploadResult]:
+                           classification: str = Form("UNCLASSIFIED", max_length=64)) -> list[UploadResult]:
     """Index files. ``classification`` marks every file in the upload; briefings citing them inherit it."""
     s = _svc(request)
-    classification = classification.strip().upper() or "UNCLASS"
+    classification = cls.normalize(classification)
     limit = s.settings.max_upload_mb * 1024 * 1024
     results: list[UploadResult] = []
     for f in files:
