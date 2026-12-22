@@ -5,7 +5,7 @@
 **LLM-native reasoning over the full intelligence data lake.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: Phases 1 to 4](https://img.shields.io/badge/Status-Phases%201%E2%80%934%20(RAG%2C%20research%20assistant%2C%20entity%20graph%2C%20briefings)-blueviolet)](#repository-status)
+[![Status: Phases 1 to 5](https://img.shields.io/badge/Status-Phases%201%E2%80%935%20(RAG%2C%20research%20assistant%2C%20entity%20graph%2C%20briefings%2C%20anomalies)-blueviolet)](#repository-status)
 [![CI](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml)
 [![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
@@ -21,7 +21,8 @@
 ## Repository Status
 
 **Phase 1 (document ingestion + RAG with citations), Phase 2 (a tool-using research assistant), Phase 3
-(entity resolution and the entity graph) and Phase 4 (automated briefings) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
+(entity resolution and the entity graph), Phase 4 (automated briefings) and a first slice of Phase 5 (anomaly
+detection over position tracks) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
 `[n]` markers link to the exact passages (and PDF pages) that support them. Ask for a briefing ("Brief me
 on X for the next 30 days", or on a schedule) and get a multi-section PDF in which every statement cites
 its source, with classification banners, a watermark and a tamper-evident signature. Look up a ship, person,
@@ -29,7 +30,9 @@ organisation or place ("MV Kestrel Dawn", "IMO 9481738") and get one entity reso
 with its owner, master, flag, watchlist status, timeline and graph, each fact linked to the sentence that
 states it. Ask "Which vessels went dark on 1 March 2026?" in research mode and the assistant searches
 position reports, the entity graph and the documents, streams its steps, and checks every number in its
-answer against the sources it cites. Phases 5–7, live queries against the sister platforms' stores, the maps
+answer against the sources it cites. Anomaly detection flags dark periods, spoofed positions, ships going
+dark together and meetings at sea, each explained and tied to the position reports behind it. Learned
+anomaly models, Phases 6–7, live queries against the sister platforms' stores, the maps
 and telemetry charts in Phase 4, and the sanctions feeds in Phase 3 depend on the upstream data lake.
 Upstream platforms can already push positions in the shared format.
 
@@ -41,6 +44,7 @@ Upstream platforms can already push positions in the shared format.
 | `samples/tracks/` | Fictional AIS tracks (position events v1) that match the sample incident, for the research assistant |
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
 | `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
+| `docs/phase-5.md` | Anomaly detectors, feedback, the backtest (with held-out tracks in `eval/holdout/tracks`) and what is deferred |
 | `docs/phase-3.md` | How entities are extracted, resolved and linked; the dossier, graph retrieval, evals and what is deferred |
 | `docs/phase-4.md` | How briefings are generated, checked, rendered, signed and scheduled; what is deferred |
 | `eval/holdout/` | Documents the entity rules were not written against, for a more honest entity eval |
@@ -82,12 +86,17 @@ make eval             # score retrieval, citations and answers on eval/datasets/
 make eval-briefings   # score briefings on eval/datasets/msma-briefings.jsonl
 make eval-entities    # score entity extraction, resolution and relations (and eval-entities-holdout)
 make eval-agent       # score the research assistant on eval/datasets/msma-agent*.jsonl
+make eval-anomalies   # backtest the anomaly detectors on labelled sample and held-out tracks
 ```
 
 **Research assistant:** tick *Research* beside the Ask button, or run
 `docker compose exec api ibn-sina agent "When did the Kestrel Dawn go dark?"`. Without a model it uses an
 offline planner; with `IBN_SINA_LLM_PROVIDER=anthropic` Claude chooses the tools. Positions come from
 `POST /api/positions` (bayt-al-hikma position events v1). See [docs/phase-2.md](docs/phase-2.md).
+
+**Anomalies:** `docker compose exec api ibn-sina anomalies` (or `GET /api/anomalies`) lists dark periods,
+position jumps, coordinated dark periods and meetings at sea in the position data; analysts mark them with
+`POST /api/anomalies/{id}/feedback`. See [docs/phase-5.md](docs/phase-5.md).
 
 **Entities:** open the *Entities* tab, or run `docker compose exec api ibn-sina entities show "Kestrel Dawn"`.
 Entities are extracted when documents are uploaded (`ibn-sina entities rebuild` re-extracts everything, for
@@ -115,6 +124,8 @@ Research assistant: `POST /api/agent` (`{"question", "conversation_id"?}`) retur
 `sources`, every tool call and a verification report; `POST /api/agent/stream` streams the same as
 server-sent events. Positions: `POST /api/positions` (JSON or JSON Lines of position events v1),
 `GET /api/positions?entity=|external_id=&since=&until=&bbox=`, `GET /api/positions/stats`.
+Anomalies: `GET /api/anomalies?since=&until=&types=&bbox=&min_severity=&asset=`,
+`POST /api/anomalies/{id}/feedback` (`{"verdict": "true" | "false", "note"}`).
 
 ---
 
@@ -676,13 +687,14 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 5 — Anomaly Detection + Prediction (Weeks 8-10)
 **Goal**: ML flags threats before rules-based systems do
 
+- [x] Rule-based detectors over position events: dark periods, impossible position jumps (spoofing), coordinated dark periods, meetings at sea
 - [ ] Time-series feature pipeline (extract features from telemetry)
-- [ ] Anomaly detection model (Anomaly Transformer, Merlion, or Isolation Forest)
+- [ ] Anomaly detection model (Anomaly Transformer, Merlion, or Isolation Forest), once real telemetry volumes exist
 - [ ] Forecasting (Prophet / NeuralProphet for entity trajectories)
-- [ ] LLM-generated explanations ("This vessel's behavior is anomalous because...")
-- [ ] Backtesting harness (run on historical data, measure precision/recall)
+- [x] Plain-language explanations for every anomaly, built from its own numbers ("This vessel's behavior is anomalous because..."); the research assistant adds document context
+- [x] Backtesting harness (labelled tracks with near misses; precision, recall, severity, evidence; gated in CI)
 - [ ] Real-time prediction pipeline (Kafka consumer → model → alert)
-- [ ] Feedback loop (analyst marks prediction as true/false → retrain)
+- [x] Feedback capture (analysts mark anomalies true or false; stable ids keep verdicts attached); retraining waits for a learned model
 
 **Deliverable**: "Vessel X likely to enter restricted waters in next 6h" with confidence score and explanation.
 

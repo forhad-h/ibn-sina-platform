@@ -4,7 +4,7 @@ PY := $(VENV)/bin/python
 API := services/api
 
 .PHONY: help up down logs demo reindex dev install lint test test-pg eval eval-briefings eval-entities \
-	eval-entities-holdout eval-agent tracks brief entities-rebuild graph-export sync-shared-spec
+	eval-entities-holdout eval-agent eval-anomalies tracks anomalies brief entities-rebuild graph-export sync-shared-spec
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -61,8 +61,16 @@ eval-agent: ## Score the research assistant on eval/datasets/msma-agent.jsonl (a
 	$(VENV)/bin/ibn-sina eval-agent --output eval/agent-report.json
 	$(VENV)/bin/ibn-sina eval-agent --dataset eval/datasets/msma-agent-rephrased.jsonl
 
-tracks: ## Regenerate the fictional sample AIS tracks in samples/tracks
+eval-anomalies: ## Backtest the anomaly detectors on the sample tracks and the held-out tracks
+	$(VENV)/bin/ibn-sina eval-anomalies --output eval/anomaly-report.json
+	$(VENV)/bin/ibn-sina eval-anomalies --tracks eval/holdout/tracks --dataset eval/datasets/holdout-anomalies.jsonl
+
+anomalies: ## List anomalies detected in the running stack's position data
+	docker compose exec api ibn-sina anomalies
+
+tracks: ## Regenerate the fictional sample and held-out tracks
 	python3 scripts/make_sample_tracks.py
+	python3 scripts/make_holdout_tracks.py
 
 entities-rebuild: ## Re-extract entities from every document in the running stack
 	docker compose exec api ibn-sina entities rebuild
