@@ -70,6 +70,13 @@ class Settings(BaseSettings):
     graph_retrieval: bool = True  # add passages about entities named in a question to hybrid retrieval
     graph_retrieval_max_document_share: float = Field(default=0.5, gt=0, le=1)
 
+    # Research assistant (Phase 2). "auto" uses Claude's tool use when llm_provider is anthropic and the
+    # offline planner otherwise; the planner needs no model and is what CI evaluates.
+    agent_runner: Literal["auto", "planner", "anthropic"] = "auto"
+    agent_max_steps: int = Field(default=8, ge=1, le=20)  # model turns before the loop gives up
+    # Position events v1 (bayt-al-hikma) pushed by upstream platforms; read by the track_positions tool.
+    positions_enabled: bool = True
+
 
 @lru_cache
 def get_settings() -> Settings:

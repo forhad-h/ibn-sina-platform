@@ -137,11 +137,11 @@ class MemoryStore:
         return conversation_id in self._conversations
 
     def add_message(self, conversation_id, role, content, citations=None, model_id=None, latency_ms=None,
-                    token_usage=None) -> str:
+                    token_usage=None, tool_calls=None) -> str:
         mid = new_id()
         self._messages[conversation_id].append(
             StoredMessage(mid, conversation_id, role, content, citations, model_id, latency_ms,
-                          datetime.now(UTC).isoformat())
+                          datetime.now(UTC).isoformat(), tool_calls)
         )
         return mid
 

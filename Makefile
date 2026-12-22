@@ -4,7 +4,7 @@ PY := $(VENV)/bin/python
 API := services/api
 
 .PHONY: help up down logs demo reindex dev install lint test test-pg eval eval-briefings eval-entities \
-	eval-entities-holdout brief entities-rebuild graph-export sync-shared-spec
+	eval-entities-holdout eval-agent tracks brief entities-rebuild graph-export sync-shared-spec
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -18,8 +18,9 @@ down: ## Stop the stack
 logs: ## Follow API logs
 	docker compose logs -f api
 
-demo: ## Load the sample documents into the running stack
+demo: ## Load the sample documents and sample AIS tracks into the running stack
 	docker compose exec api ibn-sina ingest samples
+	docker compose exec api ibn-sina positions import --file samples/tracks
 
 reindex: ## Re-embed all chunks after changing the embedding model
 	docker compose exec api ibn-sina reindex
@@ -55,6 +56,13 @@ eval-entities: ## Score entity extraction, resolution and relations on eval/data
 
 eval-entities-holdout: ## The same on documents the rules were not written against (eval/holdout)
 	$(VENV)/bin/ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl
+
+eval-agent: ## Score the research assistant on eval/datasets/msma-agent.jsonl (and the rephrased set)
+	$(VENV)/bin/ibn-sina eval-agent --output eval/agent-report.json
+	$(VENV)/bin/ibn-sina eval-agent --dataset eval/datasets/msma-agent-rephrased.jsonl
+
+tracks: ## Regenerate the fictional sample AIS tracks in samples/tracks
+	python3 scripts/make_sample_tracks.py
 
 entities-rebuild: ## Re-extract entities from every document in the running stack
 	docker compose exec api ibn-sina entities rebuild

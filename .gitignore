@@ -78,3 +78,6 @@ eval-report.json
 data/
 eval/briefing-report.json
 briefing-eval-report.json
+eval/agent-report.json
+agent-eval-report.json
+agent-rephrased-eval-report.json

@@ -8,7 +8,6 @@ key, is deterministic, and is what CI evaluates.
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 from collections.abc import Callable
@@ -16,7 +15,6 @@ from typing import Any
 
 from ibn_sina.agent.tools import TOOL_SPECS, ToolError, Toolbox, ToolOutput
 from ibn_sina.llm import LLM
-from ibn_sina.models import Chunk, ScoredChunk
 
 log = logging.getLogger(__name__)
 Emit = Callable[[dict[str, Any]], None]
@@ -124,10 +122,24 @@ class ClaudeRunner:
 # Offline planner.
 
 POSITION = re.compile(r"\b(where|position|positions|located|location|last\s+(?:seen|reported|known)|track|tracks|"
-                      r"whereabouts|movements?|ais|gap|gaps|went\s+dark|dark)\b", re.I)
+                      r"whereabouts|movements?|ais|gap|gaps|went\s+dark|dark|transmit\w*)\b", re.I)
 CONNECTION = re.compile(r"\b(connect(?:ed|ion)?|link(?:ed)?|relat(?:ed|ionship)|tie[ds]?)\b", re.I)
 PROFILE = re.compile(r"^\s*(?:who|what)\s+(?:is|are|was)\b|\b(?:tell\s+me\s+about|profile|dossier|know\s+about)\b",
                      re.I)
+# A question about one relation of one entity ("Who owns the Kestrel Dawn?") -> the relation labels it asks for.
+FOCUS: list[tuple[re.Pattern, tuple[str, ...]]] = [
+    (re.compile(r"\bown(?:s|ed|er|ers|ership)?\b", re.I), ("owned by", "owns")),
+    (re.compile(r"\boperat\w*", re.I), ("operated by", "operates")),
+    (re.compile(r"\b(?:master|captain|skipper|command\w*)\b", re.I), ("commands", "commanded by")),
+    (re.compile(r"\b(?:flag|flags|flagged|registered)\b", re.I), ("flies the flag of", "flag state of", "Flag")),
+    (re.compile(r"\b(?:ceo|chief\s+executive|leads?|heads?|runs?|director)\b", re.I), ("leads", "led by", "Role")),
+    (re.compile(r"\b(?:works?|employ\w*)\b", re.I), ("works for", "employs")),
+    (re.compile(r"\b(?:transfer\w*|cargo|alongside|ship-to-ship)\b", re.I),
+     ("transferred cargo to", "received cargo from", "was alongside")),
+    (re.compile(r"\b(?:imo|mmsi|identifier|call\s*sign|former(?:ly)?|renamed|previous\s+name)\b", re.I),
+     ("IMO", "MMSI", "Call sign", "Former name", "same as")),
+]
+_IS = ("owned by", "operated by", "commanded by", "led by", "located in", "flag state of", "visited by")
 
 
 class OfflinePlanner:
@@ -140,83 +152,120 @@ class OfflinePlanner:
             tool_log: list[dict[str, Any]]) -> tuple[str, str]:
         found = box.entities.find_in_text(question)
         ents = [e for e, _ in found]
-        plan: list[tuple[str, dict[str, Any]]] = []
+        focus = [labels for rx, labels in FOCUS if rx.search(question)]
+        if POSITION.search(question):  # "the track for IMO 9372212": the identifier names the asset, not the ask
+            focus = [labels for labels in focus if labels is not FOCUS[-1][1]]
+        step: tuple[str, dict[str, Any]] | None = None
+        intent = "documents"
         if CONNECTION.search(question) and len(ents) >= 2:
-            plan.append(("entity_connection", {"from": ents[0].id, "to": ents[1].id}))
-        elif POSITION.search(question) and any(e.entity_type in ("vessel", "aircraft") for e in ents):
+            step, intent = ("entity_connection", {"from": ents[0].id, "to": ents[1].id}), "connection"
+        elif POSITION.search(question) and any(e.entity_type in ("vessel", "aircraft") for e in ents) and not focus:
             target = next(e for e in ents if e.entity_type in ("vessel", "aircraft"))
-            plan.append(("track_positions", {"entity": target.id}))
-        elif PROFILE.search(question) and ents and _names_most_of_question(question, found):
-            plan.append(("entity_profile", {"entity": ents[0].id}))
-        plan.append(("search_documents", {"query": question}))
-        emit({"type": "plan", "steps": [{"tool": n, "input": a} for n, a in plan],
-              "entities": [e.canonical_name for e in ents]})
-
-        outputs: dict[str, ToolOutput] = {}
-        for i, (name, args) in enumerate(plan, start=1):
-            outputs[name] = call_tool(box, name, args, emit, tool_log, f"step-{i}")
+            step, intent = ("track_positions", {"entity": target.id}), "track"
+        elif ents and (focus or (PROFILE.search(question) and _names_most_of_question(question, found))):
+            step, intent = ("entity_profile", {"entity": ents[0].id}), "profile"
+        planned = ([step] if step else []) + [("search_documents", {"query": question})]
+        emit({"type": "plan", "intent": intent, "entities": [e.canonical_name for e in ents],
+              "steps": [{"tool": n, "input": a, **({"only_if_needed": True} if step and n == "search_documents"
+                                                     and intent != "track" else {})} for n, a in planned]})
 
         parts: list[str] = []
-        if "entity_connection" in outputs:
-            parts.append(self._connection_text(box, outputs["entity_connection"]))
-        if "track_positions" in outputs:
-            parts.append(self._track_text(outputs["track_positions"]))
-        if "entity_profile" in outputs:
-            parts.append(self._profile_text(box, outputs["entity_profile"]))
-        doc_text = self._documents_text(question, box, outputs.get("search_documents"))
-        if doc_text and not (parts and doc_text.startswith("The documents do not")):
-            parts.append(doc_text)
-        answer = " ".join(p for p in parts if p).strip()
+        if step:
+            out = call_tool(box, step[0], step[1], emit, tool_log, "step-1")
+            if not out.error:
+                if intent == "connection":
+                    parts.append(self._connection_text(out))
+                elif intent == "track":
+                    parts.append(self._track_text(out))
+                else:
+                    parts.append(self._profile_text(out, focus))
+        parts = [p for p in parts if p]
+        if not parts or intent == "track":
+            out = call_tool(box, "search_documents", {"query": question}, emit, tool_log, f"step-{len(tool_log) + 1}")
+            doc_text = self._documents_text(question, box, out)
+            if doc_text and not (parts and _is_abstention(doc_text)):
+                parts.append(doc_text)
+        answer = " ".join(parts).strip()
         return answer or "The available documents and data do not answer this question.", self.name
 
     @staticmethod
     def _cite(ns: list[int]) -> str:
         return "".join(f"[{n}]" for n in ns)
 
-    def _connection_text(self, box: Toolbox, out: ToolOutput) -> str:
-        if out.empty or out.error:
-            return out.text if out.empty else ""
-        steps = [ln[2:] for ln in out.text.splitlines() if ln.startswith("- ")]
-        return "They are connected: " + "; ".join(steps) + "."
+    def _connection_text(self, out: ToolOutput) -> str:
+        if out.empty:
+            return out.text
+        links = out.data["links"]
+        return " ".join(f"{_clause(lk['source'], lk['label'], lk['target'])} {self._cite(lk['refs'])}."
+                        for lk in links)
 
     def _track_text(self, out: ToolOutput) -> str:
-        if out.empty or out.error:
-            return out.text if out.empty else ""
-        lines = out.text.splitlines()
-        last = next((ln for ln in lines if ln.startswith("Last known position:")), "")
-        gaps = [ln for ln in lines if ln.startswith("Gap in reporting:")]
-        text = f"{out.data['entity']} has {out.data['fixes']} position reports. {last}."
-        if gaps:
-            text += " " + " ".join(g + "." for g in gaps)
-        return text.replace("..", ".")
+        if out.empty:
+            return out.text
+        d = out.data
+        last = d["last"]
+        text = (f"The latest position report puts {d['entity']} at {_coord(last['lat'], 'NS')}, "
+                f"{_coord(last['lon'], 'EW')} on {last['ts'][:16].replace('T', ' ')} UTC {self._cite([d['last_ref']])}.")
+        for gap, ref in zip(d["gaps"], d["gap_refs"], strict=False):
+            dark = ", longer than six hours" if gap["hours"] > 6 else ""
+            text += (f" It sent no position reports for {_hours(gap['hours'])}{dark}, from {gap['from']} to "
+                     f"{gap['to']} {self._cite([ref])}.")
+        return text
 
-    def _profile_text(self, box: Toolbox, out: ToolOutput) -> str:
-        if out.empty or out.error:
+    def _profile_text(self, out: ToolOutput, focus: list[tuple[str, ...]]) -> str:
+        if out.empty:
             return ""
-        lines = [ln[2:] for ln in out.text.splitlines() if ln.startswith("- ") and not re.match(r"- \d{4}-", ln)]
         name = out.data["entity"]["name"]
-        return f"{name}: " + "; ".join(lines[:8]) + "."
+        items = out.data["items"]
+        if focus:
+            wanted = {label for labels in focus for label in labels}
+            items = [i for i in items if i["label"] in wanted]
+            if not items:
+                return ""
+        sentences = []
+        for i in items[:8]:
+            if i["kind"] == "relation":
+                sentences.append(f"{_clause(name, i['label'], i['value'])} {self._cite(i['refs'])}.")
+            else:
+                sentences.append(f"{name}'s {i['label'].lower()} is {i['value']} {self._cite(i['refs'])}.")
+        return " ".join(sentences)
 
     def _documents_text(self, question: str, box: Toolbox, out: ToolOutput | None) -> str:
         if out is None or out.empty or out.error:
             return ""
-        passages = [ScoredChunk(Chunk(box.sources[n - 1].chunk_id or "", box.sources[n - 1].document_id or "", 0,
-                                      box.sources[n - 1].text, 0), box.sources[n - 1].title, 1.0)
-                    for n in out.sources]
+        chunk_ids = [box.sources[n - 1].chunk_id for n in out.sources]
+        passages = [box.passages[c] for c in chunk_ids if c in box.passages]
         gen = self.llm.answer(question, passages, [])
         # The answer model numbers passages 1..k; map them to the run's source numbers.
         return re.sub(r"\[(\d+)\]", lambda m: f"[{out.sources[int(m.group(1)) - 1]}]"
                       if 1 <= int(m.group(1)) <= len(out.sources) else "", gen.text)
 
 
-def _names_most_of_question(question: str, found) -> bool:
+def _clause(subject: str, label: str, obj: str) -> str:
+    verb = f"is {label}" if label in _IS else ("is the same vessel as" if label == "same as" else label)
+    return f"{subject} {verb} {obj}"
+
+
+def _coord(value: float, hemis: str) -> str:
+    return f"{abs(value):.4f}°{hemis[0] if value >= 0 else hemis[1]}"
+
+
+def _hours(hours: float) -> str:
+    h, m = divmod(round(hours * 60), 60)
+    return f"{h} hours {m} minutes" if m else f"{h} hours"
+
+
+def _is_abstention(text: str) -> bool:
+    return text.lower().startswith(("the documents do not", "i couldn't find", "i could not find"))
+
+
+def _names_most_of_question(question: str, found: list) -> bool:
     """'Who is Mira Talvik?' is about the entity; 'Who owns the Kestrel Dawn?' is a question to search for."""
     words = re.findall(r"[a-z0-9]+", question.lower())
     named = sum(len(p.split()) for _, p in found)
-    rest = [w for w in words if w not in {"who", "what", "is", "are", "was", "the", "a", "an", "tell", "me",
-                                           "about", "profile", "dossier", "of", "do", "we", "know"}]
-    return named >= len(rest) - 0 or named >= 0.6 * len(rest)
+    rest = [w for w in words if w not in _FILLER]
+    return named >= 0.6 * len(rest)
 
 
-def _jsonable(x: Any) -> Any:
-    return json.loads(json.dumps(x, default=str))
+_FILLER = {"who", "what", "is", "are", "was", "the", "a", "an", "tell", "me", "about", "profile", "dossier", "of",
+           "do", "we", "know", "mv", "m", "v", "fv"}

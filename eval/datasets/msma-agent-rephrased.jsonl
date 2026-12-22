@@ -1,0 +1,13 @@
+{"id": "r-track-whereabouts", "question": "What are the whereabouts of MV Kestrel Dawn?", "tools": ["track_positions"], "facts": ["2026-03-02 09:00 UTC"], "sources": ["track"]}
+{"id": "r-track-dark", "question": "When did Kestrel Dawn go dark?", "tools": ["track_positions"], "facts": ["2026-03-01 22:40 UTC"], "sources": ["track"]}
+{"id": "r-track-imo", "question": "Show me the track for IMO 9372212", "tools": ["track_positions"], "facts": ["Sable Horizon"], "sources": ["track"]}
+{"id": "r-track-ferry", "question": "Where is the ferry Tessaly Star?", "tools": ["search_documents"], "unanswerable": true}
+{"id": "r-conn-owner", "question": "What ties Varrow Shipping to the Kestrel Dawn?", "tools": ["entity_connection"], "facts": ["Varrow Shipping Ltd"]}
+{"id": "r-conn-two", "question": "Is there a link between Mira Talvik and the Kestrel Dawn?", "tools": ["entity_connection"], "facts": ["Mira Talvik", "Kestrel Dawn"]}
+{"id": "r-rel-captain", "question": "Who is the captain of the Kestrel Dawn?", "tools": ["entity_profile"], "facts": ["Anton Brask"]}
+{"id": "r-rel-ceo", "question": "Who runs Varrow Shipping?", "tools": ["entity_profile"], "facts": ["Mira Talvik"]}
+{"id": "r-rel-registered", "question": "Where is the Sable Horizon registered?", "tools": ["entity_profile"], "facts": ["Tessaly"]}
+{"id": "r-profile-org", "question": "Tell me about Greyfen Marine", "tools": ["entity_profile"], "facts": ["Sable Horizon"]}
+{"id": "r-doc-third", "question": "What happens after a third AIS breach within a year?", "tools": ["search_documents"], "facts": ["90-day ban"], "sources": ["msma-vessel-reporting-policy.md"]}
+{"id": "r-doc-sts", "question": "What does the Intelligence Directorate think happened during the AIS gap?", "tools": ["search_documents"], "facts": ["transferred cargo"], "sources": ["msma-incident-report-ir-2026-017.md"]}
+{"id": "r-none-crew", "question": "How many crew members are on the Sable Horizon?", "tools": [], "unanswerable": true}

@@ -101,6 +101,7 @@ class Toolbox:
         self.store, self.retriever, self.entities, self.positions = store, retriever, entities, positions
         self.top_k = top_k
         self.sources: list[Source] = []
+        self.passages: dict[str, Any] = {}  # chunk id -> the ScoredChunk as retrieved (layout intact)
         self._by_key: dict[tuple, int] = {}
 
     def _add(self, key: tuple, **kw) -> int:
@@ -140,6 +141,7 @@ class Toolbox:
             return ToolOutput("No passages matched.", empty=True)
         lines, ns = [], []
         for p in passages:
+            self.passages[p.chunk.id] = p
             page = p.chunk.metadata.get("page")
             n = self._add(("chunk", p.chunk.id), kind="passage", title=p.document_title + (f", page {page}" if page
                                                                                              else ""),
@@ -175,14 +177,17 @@ class Toolbox:
         d = self.entities.dossier(ent.id, summary=False)
         e = d["entity"]
         head = f"{e['name']} [{e['type']}]" + (f", also known as {', '.join(e['aliases'])}" if e["aliases"] else "")
-        lines, ns = [head], []
+        lines, ns, items = [head], [], []
         for f in d["facts"]:
             refs = [self._evidence_source(ev, "fact", ent.id, f["key"]) for ev in f["evidence"][:2]]
             ns += refs
+            items.append({"kind": "fact", "label": f["label"], "value": f["value"], "refs": refs})
             lines.append(f"- {f['label']}: {f['value']} " + "".join(f"[{n}]" for n in refs))
         for r in d["relations"]:
             refs = [self._evidence_source(ev, "relation", ent.id, r["type"]) for ev in r["evidence"][:2]]
             ns += refs
+            items.append({"kind": "relation", "label": r["label"], "type": r["type"], "value": r["entity"]["name"],
+                          "entity_type": r["entity"]["type"], "refs": refs})
             lines.append(f"- {r['label']} {r['entity']['name']} ({r['entity']['type']}) " +
                          "".join(f"[{n}]" for n in refs))
         for t in d["timeline"][:8]:
@@ -194,7 +199,7 @@ class Toolbox:
             s = self.sources[n - 1]
             lines.append(f"[{n}] {s.title}: {s.text}")
         return ToolOutput("\n".join(lines), list(dict.fromkeys(ns)),
-                          {"entity": e, "relations": len(d["relations"]), "facts": len(d["facts"])})
+                          {"entity": e, "relations": len(d["relations"]), "facts": len(d["facts"]), "items": items})
 
     def _t_entity_connection(self, **kw) -> ToolOutput:
         a, b = self.resolve_entity(kw["from"]), self.resolve_entity(kw["to"])
@@ -202,16 +207,17 @@ class Toolbox:
         if not steps:
             return ToolOutput(f"No chain of relations links {a.canonical_name} and {b.canonical_name}.", empty=True,
                               data={"from": a.canonical_name, "to": b.canonical_name})
-        lines, ns = [f"{a.canonical_name} to {b.canonical_name}:"], []
+        lines, ns, links = [f"{a.canonical_name} to {b.canonical_name}:"], [], []
         for s in steps:
             refs = [self._evidence_source(ev, "relation", None, s["type"]) for ev in s["evidence"][:1]]
             ns += refs
+            links.append({"source": s["source_name"], "label": s["label"], "target": s["target_name"], "refs": refs})
             lines.append(f"- {s['source_name']} {s['label']} {s['target_name']} " + "".join(f"[{n}]" for n in refs))
         lines.append("Sources:")
         for n in dict.fromkeys(ns):
             src = self.sources[n - 1]
             lines.append(f"[{n}] {src.title}: {src.text}")
-        return ToolOutput("\n".join(lines), list(dict.fromkeys(ns)), {"steps": len(steps)})
+        return ToolOutput("\n".join(lines), list(dict.fromkeys(ns)), {"steps": len(steps), "links": links})
 
     def _t_track_positions(self, entity: str | None = None, external_id: str | None = None,
                            since: str | None = None, until: str | None = None, limit: int = 200) -> ToolOutput:
@@ -238,6 +244,7 @@ class Toolbox:
         ns = [self._fix_source(last, label)]
         lines = [f"{len(fixes)} fixes for {label}, newest first.",
                  f"Last known position: {_fmt_fix(last)} [{ns[0]}]"]
+        gap_refs: list[int] = []
         oldest = fixes[-1]
         if len(fixes) > 1:
             n_old = self._fix_source(oldest, label)
@@ -249,17 +256,23 @@ class Toolbox:
                 gaps.append((older, newer))
         for older, newer in gaps[:5]:
             a, b = self._fix_source(older, label), self._fix_source(newer, label)
-            ns += [a, b]
             hours = (newer.ts - older.ts).total_seconds() / 3600
             dark = " (longer than 6 hours)" if newer.ts - older.ts > DARK_GAP else ""
-            lines.append(f"Gap in reporting: no fix for {hours:.1f} hours{dark}, from {_fmt_time(older.ts)} [{a}] "
-                         f"to {_fmt_time(newer.ts)} [{b}]")
+            g = self._add(("gap", older.event_id, newer.event_id), kind="position",
+                          title=f"Reporting gap for {label}, computed from position reports [{a}] and [{b}]",
+                          text=f"No position report for {label} for {_fmt_hours(hours)} ({hours:.1f} hours), from "
+                               f"{_fmt_time(older.ts)} to {_fmt_time(newer.ts)}", event_id=newer.event_id)
+            ns += [a, b, g]
+            gap_refs.append(g)
+            lines.append(f"Gap in reporting: no fix for {_fmt_hours(hours)}{dark}, from {_fmt_time(older.ts)} to "
+                         f"{_fmt_time(newer.ts)} [{g}]")
         lines.append("Sources:")
         for n in dict.fromkeys(ns):
             src = self.sources[n - 1]
             lines.append(f"[{n}] {src.title}: {src.text}")
         return ToolOutput("\n".join(lines), list(dict.fromkeys(ns)),
-                          {"entity": label, "fixes": len(fixes), "last": last.to_dict(),
+                          {"entity": label, "fixes": len(fixes), "last": last.to_dict(), "last_ref": ns[0],
+                           "gap_refs": gap_refs,
                            "gaps": [{"from": _fmt_time(o.ts), "to": _fmt_time(n.ts),
                                      "hours": round((n.ts - o.ts).total_seconds() / 3600, 2)} for o, n in gaps]})
 
@@ -280,6 +293,11 @@ def _parse_time(value: str | None, name: str) -> datetime | None:
 
         t = t.replace(tzinfo=UTC)
     return t
+
+
+def _fmt_hours(hours: float) -> str:
+    h, m = divmod(round(hours * 60), 60)
+    return f"{h} hours {m} minutes" if m else f"{h} hours"
 
 
 def _fmt_time(t: datetime) -> str:

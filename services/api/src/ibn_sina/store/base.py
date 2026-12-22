@@ -32,6 +32,7 @@ class StoredMessage:
     model_id: str | None
     latency_ms: int | None
     created_at: str
+    tool_calls: list[dict[str, Any]] | None = None
 
 
 class Store(Protocol):
@@ -71,6 +72,7 @@ class Store(Protocol):
         model_id: str | None = None,
         latency_ms: int | None = None,
         token_usage: dict[str, Any] | None = None,
+        tool_calls: list[dict[str, Any]] | None = None,
     ) -> str: ...
 
     def get_messages(self, conversation_id: str) -> list[StoredMessage]: ...

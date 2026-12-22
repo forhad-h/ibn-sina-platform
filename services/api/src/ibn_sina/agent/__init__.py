@@ -1,0 +1,116 @@
+"""Phase 2: a research assistant that answers by calling tools over the documents, the entity graph and
+upstream position feeds, then checks its answer against what the tools returned.
+
+``ResearchAgent.run`` is the one entry point. It picks a runner (Claude's tool use, or the offline planner),
+reports each step through ``emit`` (the streaming endpoint turns these into server-sent events), verifies the
+answer and stores the turn with its tool calls.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from ibn_sina.agent.runners import ClaudeRunner, OfflinePlanner
+from ibn_sina.agent.tools import TOOL_SPECS, Source, Toolbox
+from ibn_sina.agent.verify import verify
+from ibn_sina.entities.service import EntityService
+from ibn_sina.positions import PositionStore
+from ibn_sina.rag.pipeline import ConversationNotFound
+from ibn_sina.retrieval import HybridRetriever
+from ibn_sina.store.base import Store
+
+__all__ = ["AgentResult", "ResearchAgent", "TOOL_SPECS", "build_runner"]
+
+Emit = Callable[[dict[str, Any]], None]
+
+
+@dataclass
+class AgentResult:
+    text: str
+    sources: list[Source]
+    steps: list[dict[str, Any]]
+    verification: dict[str, Any]
+    model_id: str
+    latency_ms: int = 0
+    conversation_id: str | None = None
+    message_id: str | None = None
+    cited: list[int] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "answer": self.text,
+            "sources": [s.to_dict() for s in self.sources],
+            "cited": self.cited,
+            "steps": _jsonable(self.steps),
+            "verification": self.verification,
+            "model_id": self.model_id,
+            "latency_ms": self.latency_ms,
+            "conversation_id": self.conversation_id,
+            "message_id": self.message_id,
+        }
+
+
+class ResearchAgent:
+    def __init__(self, store: Store, retriever: HybridRetriever, entities: EntityService, positions: PositionStore,
+                 runner: Any, top_k: int = 6, history_turns: int = 6) -> None:
+        self.store, self.retriever, self.entities, self.positions = store, retriever, entities, positions
+        self.runner, self.top_k, self.history_turns = runner, top_k, history_turns
+
+    def run(self, question: str, conversation_id: str | None = None, persist: bool = True,
+            emit: Emit | None = None) -> AgentResult:
+        question = question.strip()
+        if not question:
+            raise ValueError("question is empty")
+        emit = emit or (lambda _e: None)
+        started = time.perf_counter()
+        history: list[dict[str, Any]] = []
+        if persist:
+            if conversation_id is None:
+                conversation_id = self.store.create_conversation(title=question[:120])
+            elif not self.store.conversation_exists(conversation_id):
+                raise ConversationNotFound(conversation_id)
+            turns = [m for m in self.store.get_messages(conversation_id) if m.role in ("user", "assistant")]
+            turns = turns[-2 * self.history_turns:]
+            if turns and turns[0].role != "user":
+                turns = turns[1:]
+            # Earlier answers go back without their [n] markers: those numbers belonged to earlier runs.
+            history = [{"role": m.role, "content": re.sub(r"\[\d+\]", "", m.content)} for m in turns]
+        emit({"type": "start", "conversation_id": conversation_id, "runner": self.runner.name})
+
+        box = Toolbox(self.store, self.retriever, self.entities, self.positions, self.top_k)
+        tool_log: list[dict[str, Any]] = []
+        text, model_id = self.runner.run(question, history, box, emit, tool_log)
+        text, report = verify(text, box.sources, tool_log)
+        cited = report["cited"]
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        result = AgentResult(text=text, sources=box.sources, steps=tool_log, verification=report,
+                             model_id=model_id, latency_ms=latency_ms, conversation_id=conversation_id, cited=cited)
+        if persist and conversation_id:
+            self.store.add_message(conversation_id, "user", question)
+            result.message_id = self.store.add_message(
+                conversation_id, "assistant", text,
+                citations=[{"marker": s.n, **s.to_dict()} for s in box.sources if s.n in cited],
+                model_id=model_id, latency_ms=latency_ms,
+                tool_calls=_jsonable([{k: v for k, v in t.items() if k != "data"} for t in tool_log]),
+            )
+        emit({"type": "answer", **result.to_dict()})
+        return result
+
+
+def build_runner(settings: Any, llm: Any) -> Any:
+    kind = settings.agent_runner
+    if kind == "auto":
+        kind = "anthropic" if settings.llm_provider == "anthropic" else "planner"
+    if kind == "anthropic":
+        return ClaudeRunner(settings.anthropic_model, settings.anthropic_effort, settings.anthropic_max_tokens,
+                            settings.agent_max_steps)
+    return OfflinePlanner(llm)
+
+
+def _jsonable(x: Any) -> Any:
+    return json.loads(json.dumps(x, default=str))

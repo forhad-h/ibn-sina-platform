@@ -237,13 +237,14 @@ class PgStore:
         return row is not None
 
     def add_message(self, conversation_id, role, content, citations=None, model_id=None, latency_ms=None,
-                    token_usage=None) -> str:
+                    token_usage=None, tool_calls=None) -> str:
         with self._pool.connection() as conn:
             row = conn.execute(
                 "INSERT INTO messages (conversation_id, role, content, citations, model_id, latency_ms, "
-                "token_usage) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id::text AS id",
+                "token_usage, tool_calls) VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id::text AS id",
                 (conversation_id, role, content, Jsonb(citations) if citations is not None else None,
-                 model_id, latency_ms, Jsonb(token_usage) if token_usage else None),
+                 model_id, latency_ms, Jsonb(token_usage) if token_usage else None,
+                 Jsonb(tool_calls) if tool_calls is not None else None),
             ).fetchone()
             conn.execute("UPDATE conversations SET updated_at = NOW() WHERE id = %s", (conversation_id,))
         return row["id"]
@@ -252,12 +253,12 @@ class PgStore:
         with self._pool.connection() as conn:
             rows = conn.execute(
                 "SELECT id::text, conversation_id::text, role, content, citations, model_id, latency_ms, "
-                "created_at FROM messages WHERE conversation_id = %s ORDER BY created_at, id",
+                "created_at, tool_calls FROM messages WHERE conversation_id = %s ORDER BY created_at, id",
                 (conversation_id,),
             ).fetchall()
         return [
             StoredMessage(r["id"], r["conversation_id"], r["role"], r["content"], r["citations"],
-                          r["model_id"], r["latency_ms"], r["created_at"].isoformat())
+                          r["model_id"], r["latency_ms"], r["created_at"].isoformat(), r["tool_calls"])
             for r in rows
         ]
 

@@ -137,5 +137,5 @@ def conversation_messages(request: Request, conversation_id: str) -> list[Messag
     if not s.store.conversation_exists(conversation_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
     return [MessageOut(id=m.id, role=m.role, content=m.content, citations=m.citations, model_id=m.model_id,
-                       latency_ms=m.latency_ms, created_at=m.created_at)
+                       latency_ms=m.latency_ms, created_at=m.created_at, tool_calls=m.tool_calls)
             for m in s.store.get_messages(conversation_id)]

@@ -18,7 +18,7 @@ from ibn_sina.text import sentences
 _MARKERS = re.compile(r"\[(\s*\d+\s*(?:[,;]\s*\d+\s*)*)\]")
 _NUMBER = re.compile(r"(?<![\w.])\d[\d,.:]*\d|(?<![\w.])\d(?![\w])")
 NOT_FOUND_HINTS = ("couldn't find", "could not find", "do not cover", "don't cover", "no information",
-                   "not found", "no position", "no fixes", "no entity", "do not appear", "no chain")
+                   "not found", "no position", "no fixes", "no entity", "do not appear", "no chain", "no track")
 
 
 def _norm_number(s: str) -> str:
@@ -36,6 +36,8 @@ def verify(text: str, sources: list[Source], tool_log: list[dict[str, Any]]) -> 
         return "".join(f"[{n}]" for n in dict.fromkeys(ok))
 
     cleaned = _MARKERS.sub(fix, text)
+    # "...port of call. [1]" -> "...port of call [1]." so a marker stays with the sentence it supports.
+    cleaned = re.sub(r"([.!?])((?:[ \t]*\[\d+\])+)", lambda m: " " + m.group(2).strip() + m.group(1), cleaned)
     cleaned = re.sub(r"[ \t]+([.,;:])", r"\1", cleaned).strip()
 
     uncited, unsupported = [], []
@@ -64,6 +66,7 @@ def verify(text: str, sources: list[Source], tool_log: list[dict[str, Any]]) -> 
         "verified": bool(used) and not invalid and not unsupported and not uncited,
         "abstained": abstained,
         "citations": len(used),
+        "cited": used,
         "invalid_citations": invalid,
         "uncited_sentences": uncited,
         "unsupported_values": unsupported,
