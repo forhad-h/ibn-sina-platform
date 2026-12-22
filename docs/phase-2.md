@@ -128,11 +128,11 @@ store. Metrics:
 
 | Set | Questions | Result |
 |---|---|---|
-| `eval/datasets/msma-agent.jsonl` (written alongside the planner) | 19 | 1.0 on every metric |
-| `eval/datasets/msma-agent-rephrased.jsonl` (written afterwards, run once before any change) | 15 | untuned: tool accuracy 0.923, source accuracy 0.80, the rest 1.0; 1.0 after one generic fix |
+| `eval/datasets/msma-agent.jsonl` (written alongside the planner) | 22 | 1.0 on every metric |
+| `eval/datasets/msma-agent-rephrased.jsonl` (written afterwards, run once before any change) | 17 | untuned: tool accuracy 0.923, source accuracy 0.80, the rest 1.0; 1.0 after one generic fix |
 
 The fix: when a question asks for a track ("the track for IMO 9372212"), an identifier names the asset; it
-doesn't ask for the identifier. Two fleet questions were added to the rephrased set later. One exposed a gap
+doesn't ask for the identifier. Fleet and anomaly questions were added to the rephrased set later (the anomaly ones passed on their first run). One exposed a gap
 in the eval (a negative answer can't cite a source), now scored as a "negative" question.
 
 CI gates both sets: the first at 0.95 and above (citation validity and abstention at 1.0), the rephrased set
