@@ -101,6 +101,19 @@ TOOL_SPECS: list[dict[str, Any]] = [
                                        "description": "[min_lon, min_lat, max_lon, max_lat]"},
                               "asset_type": {"type": "string", "enum": ["vessel", "aircraft", "vehicle", "other"]},
                               "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, [])},
+    {"name": "find_anomalies",
+     "description": "Suspicious behaviour detected in position tracks: dark periods, impossible position jumps "
+                    "(likely spoofing), assets going dark together near each other (possible ship-to-ship "
+                    "transfer), and long slow meetings at sea. Each anomaly comes with an explanation and the "
+                    "position reports behind it.",
+     "input_schema": _schema({"types": {"type": "array", "items": {"type": "string", "enum": [
+                                  "dark", "position_jump", "coordinated_dark", "encounter"]}},
+                              "entity": {"type": "string", "maxLength": 200,
+                                         "description": "Only anomalies involving this vessel or aircraft"},
+                              "since": {"type": "string", "format": "date-time"},
+                              "until": {"type": "string", "format": "date-time"},
+                              "min_severity": {"type": "string", "enum": ["low", "medium", "high"]},
+                              "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, [])},
 ]
 TOOL_NAMES = [t["name"] for t in TOOL_SPECS]
 
@@ -109,12 +122,18 @@ class Toolbox:
     """Runs tools for one question and keeps the numbered sources."""
 
     def __init__(self, store: Store, retriever: HybridRetriever, entities: EntityService,
-                 positions: PositionStore, top_k: int = 6) -> None:
+                 positions: PositionStore, top_k: int = 6, anomalies: Any = None) -> None:
         self.store, self.retriever, self.entities, self.positions = store, retriever, entities, positions
+        if anomalies is None:
+            from ibn_sina.anomalies import AnomalyService, make_namer
+
+            anomalies = AnomalyService(positions, make_namer(entities))
+        self.anomalies = anomalies
         self.top_k = top_k
         self.sources: list[Source] = []
         self.passages: dict[str, Any] = {}  # chunk id -> the ScoredChunk as retrieved (layout intact)
         self._by_key: dict[tuple, int] = {}
+        self._namer = None
 
     def _add(self, key: tuple, **kw) -> int:
         if key in self._by_key:
@@ -140,7 +159,7 @@ class Toolbox:
 
         if name == "entity_connection":
             return f"{nm(args.get('from'))} and {nm(args.get('to'))}"
-        if name in ("entity_profile", "track_positions") and args.get("entity"):
+        if name in ("entity_profile", "track_positions", "find_anomalies") and args.get("entity"):
             return nm(args["entity"])
         return str(args.get("query") or args.get("name") or args.get("external_id") or "")
 
@@ -344,17 +363,47 @@ class Toolbox:
             lines.append(f"[{n}] {self.sources[n - 1].text}")
         return ToolOutput("\n".join(lines), ns, {"gaps": items})
 
+    def _t_find_anomalies(self, types: list[str] | None = None, entity: str | None = None, since: str | None = None,
+                          until: str | None = None, min_severity: str = "low", limit: int = 10) -> ToolOutput:
+        t0, t1 = _parse_time(since, "since"), _parse_time(until, "until")
+        asset_ids: list[str] = []
+        label = ""
+        if entity:
+            ent = self.resolve_entity(entity)
+            label = f" involving {ent.canonical_name}"
+            asset_ids = [v for _, v in asset_keys(ent)] + (ent.identifiers.get("imo", []) if ent.entity_type ==
+                                                           "vessel" else [])
+            asset_ids.append(ent.canonical_name)
+        found = self.anomalies.detect(t0, t1, types, None, min_severity, None, 10_000)
+        if entity:
+            wanted = {a.lower() for a in asset_ids}
+            found = [a for a in found if any(x["external_id"].lower() in wanted or x["name"].lower() in wanted
+                                             for x in a.assets)]
+        found = found[:limit]
+        if not found:
+            if not self.positions.count(t0, t1):
+                return ToolOutput("The position feed holds no reports for that window, so no anomalies can be "
+                                  "detected.", empty=True, data={"anomalies": [], "no_data": True})
+            return ToolOutput(f"No anomalies{label} were detected in the position data.", empty=True,
+                              data={"anomalies": []})
+        noun = "anomaly" if len(found) == 1 else "anomalies"
+        lines, ns, items = [f"{len(found)} {noun}{label}, most severe first:"], [], []
+        for a in found:
+            n = self._add(("anomaly", a.id), kind="position", title=f"Anomaly detected in position reports: "
+                          f"{a.type.replace('_', ' ')} ({a.severity})", text=a.explanation, event_id=a.evidence[0])
+            ns.append(n)
+            items.append({"id": a.id, "type": a.type, "severity": a.severity, "assets": [x["name"] for x in a.assets],
+                          "explanation": a.explanation, "ref": n, "verdict": a.verdict})
+            verdict = f" Analyst verdict: {a.verdict}." if a.verdict else ""
+            lines.append(f"- [{n}] {a.type} ({a.severity}): {a.explanation}{verdict}")
+        return ToolOutput("\n".join(lines), ns, {"anomalies": items})
+
     def _asset_name(self, f: Fix) -> str:
-        """The entity a fix belongs to (by MMSI / ICAO24 / IMO in the graph), else the feed's call sign."""
-        imo = str((f.event.get("asset_metadata") or {}).get("imo") or "")
-        for q in (f.external_id, imo):
-            if q:
-                hit = self.entities.lookup(q)
-                if hit is not None and hit.entity_type in ("vessel", "aircraft"):
-                    return hit.canonical_name
-        meta = f.event.get("asset_metadata") or {}
-        return (f.callsign or meta.get("name") or f.external_id).title() if (f.callsign or meta.get("name")) \
-            else f.external_id
+        if self._namer is None:
+            from ibn_sina.anomalies import make_namer
+
+            self._namer = make_namer(self.entities)
+        return self._namer(f)
 
     def _fix_source(self, f: Fix, label: str) -> int:
         return self._add(("fix", f.event_id), kind="position", title=f"{f.source} position report for {label}",

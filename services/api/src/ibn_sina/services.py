@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ibn_sina.agent import ResearchAgent, build_runner
+from ibn_sina.anomalies import AnomalyService, make_namer
 from ibn_sina.briefing.artifacts import LocalArtifactStore
 from ibn_sina.briefing.generator import BriefingGenerator
 from ibn_sina.briefing.service import BriefingService
@@ -38,6 +39,7 @@ class Services:
     briefings: BriefingService
     entities: EntityService
     positions: PositionStore
+    anomalies: AnomalyService
     agent: ResearchAgent
 
     def close(self) -> None:
@@ -69,8 +71,9 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
         LocalArtifactStore(settings.data_dir), signer, watermark=settings.briefing_watermark, pdf=pdf,
     )
     positions = build_position_store(store)
+    anomalies = AnomalyService(positions, make_namer(entities))
     agent = ResearchAgent(store, retriever, entities, positions, agent_runner or build_runner(settings, llm),
-                          settings.top_k, settings.history_turns)
+                          settings.top_k, settings.history_turns, anomalies=anomalies)
     return Services(
         settings=settings, store=store, embedder=embedder, reranker=reranker, llm=llm,
         ingestor=ingestor,
@@ -79,6 +82,7 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
         briefings=briefings,
         entities=entities,
         positions=positions,
+        anomalies=anomalies,
         agent=agent,
     )
 

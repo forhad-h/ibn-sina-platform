@@ -237,3 +237,13 @@ CREATE TABLE IF NOT EXISTS position_events (
 );
 CREATE INDEX IF NOT EXISTS position_events_asset ON position_events (lower(external_id), ts DESC);
 CREATE INDEX IF NOT EXISTS position_events_imo ON position_events ((event->'asset_metadata'->>'imo'));
+CREATE INDEX IF NOT EXISTS position_events_ts ON position_events (ts);
+
+-- Phase 5: analysts' verdicts on detected anomalies (anomalies themselves are recomputed from position events).
+CREATE TABLE IF NOT EXISTS anomaly_feedback (
+  anomaly_id TEXT PRIMARY KEY,
+  verdict TEXT NOT NULL CHECK (verdict IN ('true', 'false')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);

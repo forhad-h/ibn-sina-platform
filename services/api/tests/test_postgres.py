@@ -20,7 +20,7 @@ def pg():
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
                      "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
-                     "entity_feed_records, entity_overrides, entities, position_events CASCADE")
+                     "entity_feed_records, entity_overrides, entities, position_events, anomaly_feedback CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -148,9 +148,9 @@ def test_positions_and_agent_in_postgres(pg):
 
     events = load_jsonl((REPO / "samples" / "tracks" / "msma-ais-2026-03.jsonl").read_text())
     report = ingest(pg.positions, events)
-    assert report.accepted == 104 and not report.rejected
+    assert report.accepted == 181 and not report.rejected
     assert ingest(pg.positions, events[:5]).duplicates == 5
-    assert pg.positions.stats() == {"fixes": 104, "assets": 3}
+    assert pg.positions.stats() == {"fixes": 181, "assets": 6}
     fixes = pg.positions.query([("vessel", "538009112")], limit=500)
     assert len(fixes) == 42 and fixes[0].ts > fixes[-1].ts
     assert len(pg.positions.query([], imos=["9372212"])) == 31
@@ -162,14 +162,19 @@ def test_positions_and_agent_in_postgres(pg):
     gaps = pg.positions.gaps(timedelta(hours=1))
     assert [(g.before.external_id, g.after.ts.strftime("%H:%M")) for g in gaps] == [
         ("538009112", "04:20"), ("636019874", "02:50")]
-    assert all(g.after for g in pg.positions.gaps(timedelta(hours=1), until=_parse_time("2026-03-05T00:00:00Z", "u")))
-    plain = {k: v for k, v in events[0].items() if k not in ("asset_metadata", "callsign")}
-    ingest(pg.positions, [{**plain, "event_id": f"live-{h}", "external_id": "111222333",
-                           "ts": f"2026-03-02T{h}:00:00Z"} for h in range(10, 16)])
-    silent = [g for g in pg.positions.gaps(timedelta(hours=3), until=_parse_time("2026-03-02T16:00:00Z", "u"))
-              if g.after is None]
-    assert {g.before.external_id for g in silent} == {"538009112", "636019874", "538077421"}
+    assert all(g.after for g in pg.positions.gaps(timedelta(hours=1), until=_parse_time("2026-03-02T23:00:00Z", "u")))
+    late = pg.positions.gaps(timedelta(hours=3), until=_parse_time("2026-03-10T00:00:00Z", "u"))
+    silent = {g.before.external_id: g for g in late if g.after is None}
+    assert {"538009112", "636019874", "538077421"} <= set(silent)
+    assert silent["538009112"].as_of == _parse_time("2026-03-04T08:00:00Z", "a")
     assert pg.positions.count(_parse_time("2026-12-01T00:00:00Z", "s"), None) == 0
+    assert len(pg.positions.window(_parse_time("2026-03-03T00:00:00Z", "s"))) == 77
+
+    found = pg.anomalies.detect()
+    assert sorted(a.type for a in found) == ["coordinated_dark", "dark", "dark", "encounter", "position_jump"]
+    pg.anomalies.feedback(found[0].id, "true", "confirmed by patrol")
+    pg.anomalies.feedback(found[0].id, "false")
+    assert pg.anomalies.detect()[0].verdict == "false"
 
     pg.ingestor.ingest_bytes("msma-incident-report-ir-2026-017.md",
                              (SAMPLES / "msma-incident-report-ir-2026-017.md").read_bytes())

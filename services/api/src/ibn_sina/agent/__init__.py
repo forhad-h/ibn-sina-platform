@@ -57,9 +57,10 @@ class AgentResult:
 
 class ResearchAgent:
     def __init__(self, store: Store, retriever: HybridRetriever, entities: EntityService, positions: PositionStore,
-                 runner: Any, top_k: int = 6, history_turns: int = 6) -> None:
+                 runner: Any, top_k: int = 6, history_turns: int = 6, anomalies: Any = None) -> None:
         self.store, self.retriever, self.entities, self.positions = store, retriever, entities, positions
         self.runner, self.top_k, self.history_turns = runner, top_k, history_turns
+        self.anomalies = anomalies
 
     def run(self, question: str, conversation_id: str | None = None, persist: bool = True,
             emit: Emit | None = None) -> AgentResult:
@@ -82,7 +83,7 @@ class ResearchAgent:
             history = [{"role": m.role, "content": re.sub(r"\[\d+\]", "", m.content)} for m in turns]
         emit({"type": "start", "conversation_id": conversation_id, "runner": self.runner.name})
 
-        box = Toolbox(self.store, self.retriever, self.entities, self.positions, self.top_k)
+        box = Toolbox(self.store, self.retriever, self.entities, self.positions, self.top_k, self.anomalies)
         tool_log: list[dict[str, Any]] = []
         text, model_id = self.runner.run(question, history, box, emit, tool_log)
         text, report = verify(text, box.sources, tool_log)

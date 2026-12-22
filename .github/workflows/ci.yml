@@ -135,7 +135,7 @@ jobs:
           eid=$(python3 -c 'import json; print(json.load(open("/tmp/entities.json"))["items"][0]["id"])')
           curl -fsS "http://localhost:8000/api/entities/$eid/dossier" | grep -q 'owned_by'
           docker compose exec -T api ibn-sina positions import --file samples/tracks
-          curl -fsS http://localhost:8000/api/positions/stats | grep -q '"fixes":104'
+          curl -fsS http://localhost:8000/api/positions/stats | grep -q '"fixes":181'
           curl -fsS -X POST http://localhost:8000/api/agent -H 'content-type: application/json' \
             -d '{"question":"Where was the Kestrel Dawn last seen?"}' | tee /tmp/agent.json
           grep -q '2026-03-02 09:00 UTC' /tmp/agent.json

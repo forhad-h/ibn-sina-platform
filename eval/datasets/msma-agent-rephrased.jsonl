@@ -13,3 +13,5 @@
 {"id": "r-none-crew", "question": "How many crew members are on the Sable Horizon?", "tools": [], "unanswerable": true}
 {"id": "r-fleet-silent", "question": "List the tankers that switched off AIS between 1 and 2 March 2026", "tools": ["find_reporting_gaps"], "facts": ["Kestrel Dawn", "Sable Horizon"], "sources": ["track"]}
 {"id": "r-fleet-long", "question": "Did any ships go dark for at least 6 hours?", "tools": ["find_reporting_gaps"], "negative": true, "facts": ["No reporting gaps of 6 hours or more"]}
+{"id": "r-anom-odd", "question": "Show me any odd vessel behaviour in March 2026", "tools": ["find_anomalies"], "facts": ["Meridian Spirit", "Kestrel Dawn"], "sources": ["track"]}
+{"id": "r-anom-rendezvous", "question": "Did the Tern Rose rendezvous with another vessel?", "tools": ["find_anomalies"], "facts": ["Gull Bay"], "sources": ["track"]}

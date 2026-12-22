@@ -1,0 +1,5 @@
+{"type": "coordinated_dark", "assets": ["538009112", "636019874"], "start": "2026-03-01T22:40:00Z", "end": "2026-03-02T02:50:00Z", "note": "the incident report's suspected ship-to-ship transfer"}
+{"type": "dark", "assets": ["538009112"], "start": "2026-03-01T22:40:00Z", "end": "2026-03-02T04:20:00Z"}
+{"type": "dark", "assets": ["636019874"], "start": "2026-03-01T22:40:00Z", "end": "2026-03-02T02:50:00Z"}
+{"type": "position_jump", "assets": ["538055601"], "start": "2026-03-03T08:40:00Z", "end": "2026-03-03T09:20:00Z"}
+{"type": "encounter", "assets": ["538066702", "538066703"], "start": "2026-03-04T03:00:00Z", "end": "2026-03-04T05:30:00Z"}
