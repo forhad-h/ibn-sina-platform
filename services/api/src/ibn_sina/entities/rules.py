@@ -141,8 +141,8 @@ VESSEL_CLASS = re.compile(
 FORMER_NAME_CUE = re.compile(r"\b(?:formerly(?:\s+(?:named|known\s+as|called))?|ex-|renamed\s+from|previously\s+"
                              r"named)\s*$", re.I)
 
-RENAMED_TO_CUE = re.compile(r"\b(?:is\s+now(?:\s+(?:named|called))?|renamed\s+(?:as|to)|now\s+sails\s+as)\s+(?:the\s+)?$",
-                            re.I)
+RENAMED_TO_CUE = re.compile(
+    r"\b(?:is\s+now(?:\s+(?:named|called))?|renamed\s+(?:as|to)|now\s+sails\s+as)\s+(?:the\s+)?$", re.I)
 ORG_SUFFIX = {
     "ltd", "limited", "llc", "inc", "corp", "corporation", "plc", "sa", "gmbh", "ag", "bv", "nv", "company",
     "group", "holdings", "shipping", "marine", "maritime", "lines", "logistics", "authority", "agency", "board",
