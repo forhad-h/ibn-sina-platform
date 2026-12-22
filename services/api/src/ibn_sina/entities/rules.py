@@ -102,8 +102,8 @@ def _split_sentences(content: str, start: int, end: int) -> list[Unit]:
     for m in _SENT_END.finditer(text):
         before = text[cur:m.start() + 1]
         word = re.findall(r"([A-Za-z.]+)\.$", before)
-        if word and word[0].lower().rstrip(".") in _ABBREV:
-            continue
+        if word and (word[0].lower().rstrip(".") in _ABBREV or re.fullmatch(r"[A-Z]", word[0].rstrip("."))):
+            continue  # an abbreviation or an initial ("Captain R. Okafor"), not the end of a sentence
         out.append(Unit(start + cur, start + m.start() + 1, "sentence"))
         cur = m.end()
     if cur < len(text):
@@ -114,12 +114,12 @@ def _split_sentences(content: str, start: int, end: int) -> list[Unit]:
 # --------------------------------------------------------------------------------------------------------------
 # Candidate names.
 
-_TOKEN = r"(?:[A-Z][A-Za-z0-9'’\-]*|[A-Z]{2,}[0-9]*)"
+_TOKEN = r"(?:[A-Z]/[A-Z](?![A-Za-z])|[A-Z]\.(?=\s+[A-Z])|[A-Z][A-Za-z0-9'’\-]*|[A-Z]{2,}[0-9]*)"
 _CONNECT = r"(?:\s+(?:of|and|&|de|du|da|al|bin|van|von|der|la|del|y)\s+|\s+|-)"
 _SPAN = re.compile(rf"(?<![\w'’]){_TOKEN}(?:{_CONNECT}{_TOKEN})*")
 _EVENT_ID = re.compile(r"\b[A-Z]{2,5}-\d{4}-\d{2,5}\b")
 _AIRCRAFT = re.compile(
-    r"\b(?:aircraft|helicopter|drone|UAV|jet|plane|airliner)\s+(?:registration\s+|registered\s+)?"
+    r"\b(?:aircraft|helicopter|drone|UAV|jet|plane|airliner)\b(?:[^.;]{0,40}?\bregistration|\s+registered)?\s*:?\s*"
     r"([A-Z]{1,2}-[A-Z0-9]{3,5}|N\d{1,5}[A-Z]{0,2})\b")
 _ACRONYM_DEF = re.compile(r"^\s*\(([A-Z][A-Z&]{1,7})\)")
 _PARENS = re.compile(r"^\s*\(([^()]{1,80})\)")
@@ -132,7 +132,8 @@ VESSEL_CUES = re.compile(
     r"(?:\b(?:crude\s+oil\s+|product\s+|chemical\s+|lng\s+|gas\s+)?(?:tanker|trawler|vessel|ship|cutter|freighter|"
     r"carrier|ferry|tug|tugboat|yacht|dhow|boat|frigate|corvette|destroyer|submarine|barge|coaster|"
     r"bulker|containership|dredger|supply\s+ship)|\bformerly(?:\s+(?:named|known\s+as|called))?|"
-    r"\bex-|\brenamed(?:\s+from)?|\bpreviously\s+named)\s*$", re.I)
+    r"\bex-|\brenamed(?:\s+(?:from|as|to))?|\bpreviously\s+named|\bis\s+now(?:\s+(?:named|called))?(?:\s+the)?)\s*$",
+    re.I)
 VESSEL_CLASS = re.compile(
     r"\b(crude\s+oil\s+tanker|product\s+tanker|chemical\s+tanker|lng\s+carrier|bulk\s+carrier|container\s+ship|"
     r"fishing\s+vessel|patrol\s+cutter|patrol\s+boat|cargo\s+ship|tanker|trawler|cutter|ferry|tug|yacht|frigate)\b",
@@ -140,6 +141,8 @@ VESSEL_CLASS = re.compile(
 FORMER_NAME_CUE = re.compile(r"\b(?:formerly(?:\s+(?:named|known\s+as|called))?|ex-|renamed\s+from|previously\s+"
                              r"named)\s*$", re.I)
 
+RENAMED_TO_CUE = re.compile(r"\b(?:is\s+now(?:\s+(?:named|called))?|renamed\s+(?:as|to)|now\s+sails\s+as)\s+(?:the\s+)?$",
+                            re.I)
 ORG_SUFFIX = {
     "ltd", "limited", "llc", "inc", "corp", "corporation", "plc", "sa", "gmbh", "ag", "bv", "nv", "company",
     "group", "holdings", "shipping", "marine", "maritime", "lines", "logistics", "authority", "agency", "board",
@@ -153,7 +156,7 @@ LOC_PREFIX = {"port", "cape", "mount", "lake", "fort", "point", "isle", "strait"
 LOC_SUFFIX = {
     "strait", "straits", "bay", "sea", "ocean", "gulf", "island", "islands", "harbour", "harbor", "peninsula",
     "river", "channel", "reef", "anchorage", "street", "road", "avenue", "quay", "canal", "coast", "province",
-    "region", "district", "city", "port", "approach", "shoal", "terminal",
+    "region", "district", "city", "port", "approach", "shoal", "terminal", "point", "airfield", "airport",
 }
 LOCATION_CUES = re.compile(
     r"(?:\bflag\s+of|\bflagged\s+(?:in|to)|\bbased\s+(?:in|at)|\bheadquartered\s+in|\bregistered\s+in|"
@@ -163,6 +166,9 @@ ROLE_AFTER = re.compile(
     r"^,\s+(?:the\s+|a\s+|an\s+|its\s+|their\s+)?(?:[a-z]+\s+){0,2}(?:chief\s+executive|ceo|chair(?:man|woman)?|"
     r"president|director|spokes(?:person|man|woman)|founder|owner|master|captain|head|manager|minister|analyst|"
     r"officer|commander|lawyer|official|adviser|advisor|representative|employee|engineer|agent)\b", re.I)
+ROLE_BEFORE = re.compile(
+    r"\b(?:director|chief\s+executive|ceo|spokes(?:person|man|woman)|chair(?:man|woman|person)?|president|manager|"
+    r"officer|head|founder|owner|analyst|minister|official|representative)\s*,\s*$", re.I)
 TITLE_WORDS = {w for t in PERSON_TITLES for w in t.split()}
 _COUNTRY_INDEX = {fold(c): c for c in COUNTRY_NAMES}
 # Capitalised words that start sentences or headings but are not names; dropped from the front of a span.
@@ -249,6 +255,11 @@ def _classify(content: str, s: int, e: int, unit: Unit) -> Candidate | None:
     if VESSEL_CUES.search(left) and not (lw[-1] in ORG_SUFFIX or lw[0] in LOC_PREFIX):
         return Candidate(s, e, VESSEL, text, 0.8)
 
+    # "the GREY PETREL is now the Silver Wake", in a sentence about ships.
+    if re.match(r"^\s+(?:is|was)\s+now(?:\s+(?:named|called))?\s+(?:the\s+)?[A-Z]", right) and \
+            re.search(r"\b(?:vessel|ship|tanker|carrier|trawler|freighter)s?\b", unit.text(content), re.I):
+        return Candidate(s, e, VESSEL, text, 0.6)
+
     # People: a title followed by a name, or a name followed by ", chief executive of" and the like.
     title_len = 0
     for t in sorted(PERSON_TITLES, key=lambda x: -len(x.split())):
@@ -281,8 +292,10 @@ def _classify(content: str, s: int, e: int, unit: Unit) -> Candidate | None:
     if LOCATION_CUES.search(left) and len(words) <= 3 and not text.isupper():
         return Candidate(s, e, LOCATION, text, 0.6)
 
-    # Two or three capitalised words followed by a role ("Mira Talvik, chief executive of ...").
-    if 2 <= len(words) <= 3 and ROLE_AFTER.match(right) and all(w[:1].isupper() and not w.isupper() for w in words):
+    # Two or three capitalised words followed or preceded by a role ("Mira Talvik, chief executive of ...",
+    # "its operations director, Selma Ruud, said").
+    if 2 <= len(words) <= 3 and all(w[:1].isupper() and not w.isupper() for w in words) and (
+            ROLE_AFTER.match(right) or (ROLE_BEFORE.search(left) and re.match(r"^\s*[,;.]", right))):
         return Candidate(s, e, PERSON, text, 0.75)
 
     return None
@@ -327,10 +340,10 @@ RELATION_CUES: list[tuple[re.Pattern[str], frozenset, frozenset, str, bool]] = [
                 r"frigate|corvette|drone)\s+$", re.I),
      S({ORGANIZATION}), S({VESSEL, AIRCRAFT}), "operated_by", True),
     (re.compile(r"(?:\b(?:flies|flying|fly|flew)\s+the\s+flag\s+of|\bflagged\s+(?:in|to)|\bunder\s+the\s+flag\s+of|"
-                r"\bflag(?:\s+state)?\s*:)\s*(?:the\s+)?$", re.I),
+                r"\bflag(?:\s+state)?\s*:|\bregistered\s+(?:in|under))\s*(?:the\s+)?$", re.I),
      S({VESSEL}), S({LOCATION}), "flag_state", False),
     (re.compile(r"^(?:'s|’s)\s+master,?\s+(?:is\s+|was\s+)?$", re.I), S({VESSEL}), S({PERSON}), "commands", True),
-    (re.compile(r"\bmaster\s+(?:is|was|has\s+been)\s+$", re.I), S({VESSEL}), S({PERSON}), "commands", True),
+    (re.compile(r"\bmaster(?:,\s*|\s+(?:is|was|has\s+been)\s+)$", re.I), S({VESSEL}), S({PERSON}), "commands", True),
     (re.compile(r",\s+(?:the\s+)?(?:master|captain|skipper)\s+of\s+(?:the\s+)?(?:[a-z]+\s+){0,3}$", re.I),
      S({PERSON}), S({VESSEL}), "commands", False),
     (re.compile(r"\b(?:commands|commanded|captains|captained|skippers|skippered)\s+(?:the\s+)?(?:[a-z]+\s+){0,3}$",
@@ -344,9 +357,19 @@ RELATION_CUES: list[tuple[re.Pattern[str], frozenset, frozenset, str, bool]] = [
                 r"(?:of|for|at|with)\s+(?:the\s+)?$", re.I),
      S({PERSON}), S({ORGANIZATION}), "works_for", False),
     (re.compile(r"\b(?:headquartered|based|located|incorporated|registered)\s+(?:in|at)\s+(?:the\s+)?$", re.I),
-     S({ORGANIZATION, VESSEL, PERSON, AIRCRAFT}), S({LOCATION}), "located_in", False),
+     S({ORGANIZATION, PERSON}), S({LOCATION}), "located_in", False),
+    (re.compile(r"\b(?:based|located|homeported|home-ported)\s+(?:in|at)\s+(?:the\s+)?$", re.I),
+     S({VESSEL, AIRCRAFT}), S({LOCATION}), "located_in", False),
+    (re.compile(r"^(?:'s|’s)\s+(?:[a-z]+\s+){0,2}(?:chief\s+executive|ceo|chair(?:man|woman|person)?|president|"
+                r"director|head|founder|owner)\s*,\s*$", re.I),
+     S({ORGANIZATION}), S({PERSON}), "leads", True),
+    (re.compile(r"^(?:'s|’s)\s+(?:[a-z]+\s+){0,2}(?:spokes(?:person|man|woman)|officer|analyst|manager|engineer|lawyer|"
+                r"adviser|advisor|official|agent|representative)\s*,\s*$", re.I),
+     S({ORGANIZATION}), S({PERSON}), "works_for", True),
+    (re.compile(r"^\s+(?:of|from)\s+(?:the\s+)?$", re.I), S({PERSON}), S({ORGANIZATION}), "works_for", False),
     (re.compile(r"\b(?:arrived|called|docked|berthed|anchored|moored)\s+(?:at|in)\s+(?:the\s+)?$|"
-                r"\b(?:sailed|departed|left)\s+for\s+(?:the\s+)?$|\b(?:towed|escorted|brought)\s+into\s+(?:the\s+)?$|"
+                r"\b(?:sailed|departed|left)\s+(?:for|from)\s+(?:the\s+)?$|\b(?:at\s+anchor|anchored)\s+off\s+(?:the\s+)?$|"
+                r"\b(?:towed|escorted|brought)\s+into\s+(?:the\s+)?$|"
                 r"\breturned\s+to\s+(?:the\s+)?$|\breached\s+(?:the\s+)?$|\bentered\s+(?:the\s+)?$", re.I),
      S({VESSEL, AIRCRAFT}), S({LOCATION}), "visited", False),
     (re.compile(r"\btransferred\s+(?:cargo|oil|fuel|crude|goods|its\s+cargo)\s+(?:to|into)\s+(?:the\s+)?"
@@ -358,7 +381,9 @@ RELATION_CUES: list[tuple[re.Pattern[str], frozenset, frozenset, str, bool]] = [
 # In list items and headings an organisation followed by places is its address: "VARROW SHIPPING LTD, Quay Street,
 # Port Selwyn".
 ADDRESS_GAP = re.compile(r"^\s*,\s*(?:[^,.;]{0,40},\s*)?$")
-PRONOUN_SUBJECT = re.compile(r"^(?:Her|Its|The\s+(?:vessel|ship|tanker|trawler)(?:'s|’s))\b")
+PRONOUN_SUBJECT = re.compile(
+    r"^(?:Her|Its|The\s+(?:vessel|ship|tanker|trawler|carrier)(?:'s|’s)|The\s+(?:vessel|ship|tanker|trawler|carrier)"
+    r"(?=\s+(?:is|was|has|had|then|also)\b))")
 STATUS = re.compile(
     r"\bStatus:\s*(listed|under\s+review|delisted|removed|sanctioned|designated|cleared)"
     r"(?:\s+(?:on|since|from)\s+(\d{1,2}\s+[A-Z][a-z]+\s+\d{4}))?", re.I)
@@ -479,10 +504,21 @@ def attach_attributes(content: str, unit_list: list[Unit], cands: list[Candidate
                 if FORMER_NAME_CUE.search(content[unit.start:c.start]) and head is not c and \
                         head.entity_type == VESSEL:
                     # "KESTREL DAWN (IMO 9481738), formerly named NORTHERN GALE": the former name inherits the
-                    # identifiers of the vessel it belonged to, which is how resolution joins the two names.
+                    # identifiers of the vessel it belonged to, and both carry a link that resolution joins on.
                     c.attributes["former_name_of"] = head.name
                     for k, v in head.identifiers.items():
                         c.identifiers.setdefault(k, v)
+                    link = fold(head.name)
+                    head.identifiers.setdefault("same_as", link)
+                    c.identifiers["same_as"] = link
+                prev = [cands[j] for j in idxs if j < i and cands[j].entity_type == VESSEL]
+                if prev and RENAMED_TO_CUE.search(content[prev[-1].end:c.start]):
+                    # "the GREY PETREL is now the Silver Wake"
+                    old = prev[-1]
+                    old.attributes["former_name_of"] = c.name
+                    link = fold(c.name)
+                    old.identifiers["same_as"] = link
+                    c.identifiers.setdefault("same_as", link)
             if c.entity_type == PERSON:
                 rm = ROLE_AFTER.match(content[c.end:unit.end])
                 if rm:

@@ -35,7 +35,7 @@ from ibn_sina.entities.normalize import (
 )
 from ibn_sina.models import new_id
 
-STRONG_IDS = ("imo", "mmsi", "registration", "call_sign", "wikidata", "feed_entity")
+STRONG_IDS = ("imo", "mmsi", "registration", "call_sign", "wikidata", "feed_entity", "same_as")
 RULE_CONFIDENCE = {
     "override": 1.0, "identifier": 0.99, "name": 0.95, "acronym": 0.9, "surname_in_document": 0.85,
     "surname_in_corpus": 0.7, "fuzzy": 0.8, "initial": 0.75,
@@ -262,7 +262,7 @@ class Resolver:
             old = existing.get(eid)
             ent = Entity(
                 id=eid, canonical_name=canonical, entity_type=cluster.entity_type, aliases=aliases,
-                identifiers={k: v for k, v in identifiers.items() if k != "feed_entity"},
+                identifiers={k: v for k, v in identifiers.items() if k not in ("feed_entity", "same_as")},
                 wikidata_id=(identifiers.get("wikidata") or [None])[0] or (old.wikidata_id if old else None),
                 mention_count=len(ms),
                 document_count=len({m.document_id for m in ms if m.document_id}),

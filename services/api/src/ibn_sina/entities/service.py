@@ -426,7 +426,7 @@ class EntityService:
             items = [(k, str(v)) for k, v in m.attributes.items() if k not in _INTERNAL_ATTRS]
             if "former_name_of" in m.attributes:
                 items = [(k, v) for k, v in items if k != "former_name_of"] + [("former_name", m.name)]
-            items += [(k, str(v)) for k, v in m.identifiers.items() if k != "feed_entity"]
+            items += [(k, str(v)) for k, v in m.identifiers.items() if k not in ("feed_entity", "same_as")]
             for k, v in items:
                 f = facts.setdefault((k, v), {"key": k, "label": _ATTR_LABELS.get(k, k.replace("_", " ")),
                                               "value": v, "evidence": []})

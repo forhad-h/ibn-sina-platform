@@ -1,0 +1,31 @@
+{"kind": "entity", "id": "amber-reach", "type": "vessel", "names": ["Amber Reach", "M/V Amber Reach", "AMBER REACH"]}
+{"kind": "entity", "id": "harrier", "type": "vessel", "names": ["OCGS Harrier"]}
+{"kind": "entity", "id": "silver-wake", "type": "vessel", "names": ["Silver Wake", "GREY PETREL"]}
+{"kind": "entity", "id": "fv-amber", "type": "vessel", "names": ["FV Amber"]}
+{"kind": "entity", "id": "aircraft", "type": "aircraft", "names": ["OC-PTR"]}
+{"kind": "entity", "id": "ocgs", "type": "organization", "names": ["Ostrell Coast Guard Service", "OCGS"]}
+{"kind": "entity", "id": "tolland", "type": "organization", "names": ["Tolland Freight Corporation", "Tolland Freight Corp.", "Tolland Freight"]}
+{"kind": "entity", "id": "dumareth-agri", "type": "organization", "names": ["Dumareth Agri Supplies Ltd."]}
+{"kind": "entity", "id": "customs", "type": "organization", "names": ["Port Dumareth Customs Office"]}
+{"kind": "entity", "id": "monitoring-group", "type": "organization", "names": ["Sarmen Gulf Monitoring Group"]}
+{"kind": "entity", "id": "venn", "type": "person", "names": ["Paulo Venn", "Inspector Paulo Venn", "Inspector Venn"]}
+{"kind": "entity", "id": "okafor", "type": "person", "names": ["R. Okafor", "Captain R. Okafor"]}
+{"kind": "entity", "id": "ruud", "type": "person", "names": ["Selma Ruud"]}
+{"kind": "entity", "id": "gulf-of-sarmen", "type": "location", "names": ["Gulf of Sarmen"]}
+{"kind": "entity", "id": "lisvane", "type": "location", "names": ["Lisvane"]}
+{"kind": "entity", "id": "port-dumareth", "type": "location", "names": ["Port Dumareth"]}
+{"kind": "entity", "id": "kettering-point", "type": "location", "names": ["Kettering Point"]}
+{"kind": "entity", "id": "jbr", "type": "event", "names": ["JBR-2026-044"]}
+{"kind": "distinct", "a": "amber-reach", "b": "fv-amber"}
+{"kind": "distinct", "a": "port-dumareth", "b": "customs"}
+{"kind": "relation", "subject": "amber-reach", "relation": "flag_state", "object": "lisvane"}
+{"kind": "relation", "subject": "amber-reach", "relation": "operated_by", "object": "tolland"}
+{"kind": "relation", "subject": "okafor", "relation": "commands", "object": "amber-reach"}
+{"kind": "relation", "subject": "harrier", "relation": "operated_by", "object": "ocgs"}
+{"kind": "relation", "subject": "ruud", "relation": "leads", "object": "tolland"}
+{"kind": "relation", "subject": "amber-reach", "relation": "visited", "object": "port-dumareth"}
+{"kind": "lookup", "query": "9512343", "expect": "amber-reach"}
+{"kind": "lookup", "query": "Grey Petrel", "expect": "silver-wake"}
+{"kind": "lookup", "query": "OCGS", "expect": "ocgs"}
+{"kind": "lookup", "query": "Inspector Venn", "expect": "venn"}
+{"kind": "scope", "documents": ["coastguard-boarding-report-2026-04.md", "osint-digest-2026-05.md"]}
