@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/forhad-h/bayt-al-hikma/spec/position-event.v1.schema.json",
+  "title": "Position event v1",
+  "description": "One position fix for one tracked asset, as it travels between the platforms (Ibn Majid telemetry event v1). The asset is identified by (source, external_id).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "source",
+    "external_id",
+    "asset_type",
+    "ts",
+    "lat",
+    "lon"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Unique per fix; used for tracing and de-duplication."
+    },
+    "source": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "description": "Ingestion channel slug: opensky, aisstream, fleet-mqtt, sim."
+    },
+    "external_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "The source's own id: ICAO24 (lowercase), MMSI, IMEI, plate."
+    },
+    "asset_type": { "enum": ["vehicle", "aircraft", "vessel", "person", "other"] },
+    "callsign": { "type": ["string", "null"], "maxLength": 64 },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(Z|[+-]\\d{2}:\\d{2})$",
+      "description": "Time of the fix (not of ingestion), RFC 3339 with an offset."
+    },
+    "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+    "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+    "speed_mps": { "type": ["number", "null"], "minimum": 0 },
+    "heading_deg": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 360,
+      "description": "Degrees clockwise from true north."
+    },
+    "altitude_m": { "type": ["number", "null"] },
+    "accuracy_m": { "type": ["number", "null"], "minimum": 0 },
+    "battery_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+    "signature": { "type": ["string", "null"], "maxLength": 1024 },
+    "asset_metadata": { "type": "object" }
+  }
+}

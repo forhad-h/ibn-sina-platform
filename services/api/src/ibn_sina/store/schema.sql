@@ -217,3 +217,23 @@ JOIN entity_mentions s ON s.id = r.subject_mention_id
 JOIN entity_mentions o ON o.id = r.object_mention_id
 WHERE s.entity_id IS NOT NULL AND o.entity_id IS NOT NULL AND s.entity_id <> o.entity_id
 GROUP BY s.entity_id, o.entity_id, r.relation_type;
+
+-- Phase 2: upstream tracks as position event v1 (bayt-al-hikma spec), kept as sent plus indexed columns.
+-- A TimescaleDB hypertable on ts once the telemetry stack exists.
+CREATE TABLE IF NOT EXISTS position_events (
+  event_id TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  asset_type TEXT NOT NULL,
+  ts TIMESTAMPTZ NOT NULL,
+  lat DOUBLE PRECISION NOT NULL,
+  lon DOUBLE PRECISION NOT NULL,
+  callsign TEXT,
+  speed_mps DOUBLE PRECISION,
+  heading_deg DOUBLE PRECISION,
+  altitude_m DOUBLE PRECISION,
+  event JSONB NOT NULL,
+  received_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS position_events_asset ON position_events (lower(external_id), ts DESC);
+CREATE INDEX IF NOT EXISTS position_events_imo ON position_events ((event->'asset_metadata'->>'imo'));
