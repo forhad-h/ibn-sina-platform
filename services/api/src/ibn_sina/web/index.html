@@ -449,7 +449,7 @@ async function openEntity(id) {
   parts.push(el("div", { class: "dim" }, [e.aliases.length ? `Also: ${e.aliases.join(", ")}` : "", ids, `${e.mention_count} mentions in ${e.document_count} document(s)` + (d.sources.feeds.length ? ` and ${d.sources.feeds.length} feed(s)` : "")].filter(Boolean).join(" · ")));
   if (d.summary && d.summary.text) {
     const passages = d.summary.citations;
-    parts.push(el("div", { class: "bubble", style: "margin-top:8px" }, ...renderAnswer(d.summary.text, (n) => {
+    parts.push(el("div", { class: "bubble", style: "margin-top:8px" }, renderAnswer(d.summary.text, (n) => {
       const c = passages.find((x) => x.marker === n); if (c) showEvidence(`Profile citation [${n}]`, [{ sentence: c.snippet, document_title: c.document_title, page: c.page, chunk_id: c.chunk_id }]);
     })));
   }
