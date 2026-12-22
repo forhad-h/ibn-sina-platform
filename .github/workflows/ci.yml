@@ -94,6 +94,14 @@ jobs:
             --output agent-rephrased-eval-report.json \
             --min-tool-accuracy 0.9 --min-fact-recall 0.9 --min-source-accuracy 0.8 \
             --min-citation-validity 1.0 --min-verified-rate 0.9 --min-abstention-accuracy 1.0
+      - name: "Anomaly backtest gate (sample tracks and held-out tracks with near misses)"
+        working-directory: .
+        run: |
+          ibn-sina eval-anomalies --output anomaly-eval-report.json \
+            --min-precision 1.0 --min-recall 1.0 --min-severity-accuracy 1.0 --min-evidence-validity 1.0
+          ibn-sina eval-anomalies --tracks eval/holdout/tracks --dataset eval/datasets/holdout-anomalies.jsonl \
+            --output holdout-anomaly-eval-report.json \
+            --min-precision 0.85 --min-recall 0.85 --min-severity-accuracy 1.0 --min-evidence-validity 1.0
       - name: Shared contracts still match the pinned bayt-al-hikma release
         working-directory: .
         run: python scripts/check_shared_spec.py
@@ -108,6 +116,8 @@ jobs:
             holdout-entity-eval-report.json
             agent-eval-report.json
             agent-rephrased-eval-report.json
+            anomaly-eval-report.json
+            holdout-anomaly-eval-report.json
 
   docker:
     runs-on: ubuntu-latest
@@ -135,7 +145,7 @@ jobs:
           eid=$(python3 -c 'import json; print(json.load(open("/tmp/entities.json"))["items"][0]["id"])')
           curl -fsS "http://localhost:8000/api/entities/$eid/dossier" | grep -q 'owned_by'
           docker compose exec -T api ibn-sina positions import --file samples/tracks
-          curl -fsS http://localhost:8000/api/positions/stats | grep -q '"fixes":104'
+          curl -fsS http://localhost:8000/api/positions/stats | grep -q '"fixes":181'
           curl -fsS -X POST http://localhost:8000/api/agent -H 'content-type: application/json' \
             -d '{"question":"Where was the Kestrel Dawn last seen?"}' | tee /tmp/agent.json
           grep -q '2026-03-02 09:00 UTC' /tmp/agent.json
@@ -144,6 +154,9 @@ jobs:
             -d '{"question":"Who owns the Kestrel Dawn?"}' | tee /tmp/agent-stream.txt
           grep -q 'event: tool_call' /tmp/agent-stream.txt
           grep -q 'Varrow Shipping Ltd' /tmp/agent-stream.txt
+          curl -fsS 'http://localhost:8000/api/anomalies?types=coordinated_dark' | tee /tmp/anomalies.json
+          grep -q '"name":"Kestrel Dawn"' /tmp/anomalies.json
+          docker compose exec -T api ibn-sina anomalies --type position_jump | grep -q 'Meridian Spirit'
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher

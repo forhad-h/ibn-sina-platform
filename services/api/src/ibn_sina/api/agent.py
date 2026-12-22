@@ -156,3 +156,45 @@ def get_positions(request: Request, entity: str | None = None, external_id: str 
 @router.get("/positions/stats")
 def position_stats(request: Request) -> dict[str, Any]:
     return _svc(request).positions.stats()
+
+
+# ------------------------------------------------------------------------------------------------------------
+# Phase 5: anomalies detected in the position events, and analysts' verdicts on them.
+
+class FeedbackIn(BaseModel):
+    verdict: str = Field(pattern="^(true|false)$")
+    note: str = Field(default="", max_length=1000)
+
+
+@router.get("/anomalies")
+def anomalies(request: Request, since: str | None = None, until: str | None = None,
+              types: str | None = Query(None, description="comma-separated: dark,position_jump,coordinated_dark,"
+                                                          "encounter"),
+              bbox: str | None = Query(None, description="min_lon,min_lat,max_lon,max_lat"),
+              min_severity: str = Query("low", pattern="^(low|medium|high)$"),
+              asset: str | None = Query(None, description="external id (MMSI, ICAO24) or name"),
+              limit: int = Query(100, ge=1, le=1000)) -> dict[str, Any]:
+    from ibn_sina.anomalies import ANOMALY_TYPES
+
+    wanted = [t.strip() for t in types.split(",") if t.strip()] if types else None
+    if wanted and any(t not in ANOMALY_TYPES for t in wanted):
+        raise HTTPException(422, f"types must be among {', '.join(ANOMALY_TYPES)}")
+    box_t = None
+    if bbox:
+        try:
+            box_t = tuple(float(x) for x in bbox.split(","))
+        except ValueError as exc:
+            raise HTTPException(422, "bbox must be four numbers") from exc
+        if len(box_t) != 4:
+            raise HTTPException(422, "bbox must be four numbers")
+    found = _svc(request).anomalies.detect(_time(since, "since"), _time(until, "until"), wanted, box_t, min_severity,
+                                           asset, limit)
+    return {"count": len(found), "anomalies": [a.to_dict() for a in found]}
+
+
+@router.post("/anomalies/{anomaly_id}/feedback", status_code=204)
+def anomaly_feedback(request: Request, anomaly_id: str, body: FeedbackIn) -> None:
+    """An analyst marks an anomaly true or false. Ids are stable, so the verdict shows on later detections."""
+    if not anomaly_id.isalnum() or len(anomaly_id) > 64:
+        raise HTTPException(404, "anomaly not found")
+    _svc(request).anomalies.feedback(anomaly_id, body.verdict, body.note)

@@ -61,7 +61,7 @@ def test_ingest_deduplicates_and_reports_rejections():
 def test_position_queries_by_id_imo_time_and_bbox():
     store = MemoryPositionStore()
     ingest(store, load_jsonl(TRACKS.read_text()))
-    assert store.stats() == {"fixes": 104, "assets": 3}
+    assert store.stats() == {"fixes": 181, "assets": 6}
     kd = store.query([("vessel", "538009112")], limit=500)
     assert len(kd) == 42 and kd[0].ts > kd[-1].ts
     assert len(store.query([], imos=["9372212"])) == 31  # IMO carried in asset_metadata
@@ -85,15 +85,15 @@ def test_fleet_gaps_need_a_live_feed_to_call_an_asset_still_dark():
     assert [(g.before.external_id, round(g.duration().total_seconds() / 3600, 2)) for g in gaps] == [
         ("538009112", 5.67), ("636019874", 4.17)]
     assert [g.before.external_id for g in store.gaps(timedelta(hours=5))] == ["538009112"]
-    # The feed ends at 09:00 for everyone: nobody is "still dark" just because the data stops.
-    assert all(g.after for g in store.gaps(timedelta(hours=1), until=_parse_time("2026-03-05T00:00:00Z", "u")))
-    # One asset goes quiet while another keeps reporting: that one is still dark.
-    ingest(store, [_event(event_id=f"live-{h}", external_id="111222333", ts=f"2026-03-02T{h}:00:00Z")
-                   for h in range(10, 16)])
-    late = store.gaps(timedelta(hours=3), until=_parse_time("2026-03-02T16:00:00Z", "u"))
-    silent = [g for g in late if g.after is None]
-    assert {g.before.external_id for g in silent} == {"538009112", "636019874", "538077421"}
-    assert all(g.as_of.hour == 15 for g in silent)  # measured to the feed's latest fix, not to "now"
+    # Nothing reports between 09:00 on 2 March and 06:00 on 3 March: nobody is "still dark" just because the
+    # data stops.
+    assert all(g.after for g in store.gaps(timedelta(hours=1), until=_parse_time("2026-03-02T23:00:00Z", "u")))
+    # Later the feed is live again (other ships report on 3 and 4 March): the first night's ships are still dark,
+    # measured to the feed's latest fix, not to "now".
+    late = store.gaps(timedelta(hours=3), until=_parse_time("2026-03-10T00:00:00Z", "u"))
+    silent = {g.before.external_id: g for g in late if g.after is None}
+    assert {"538009112", "636019874", "538077421"} <= set(silent)
+    assert silent["538009112"].as_of == _parse_time("2026-03-04T08:00:00Z", "a")
     assert store.gaps(timedelta(hours=1), bbox=(170, -10, -170, 10)) == []
 
 

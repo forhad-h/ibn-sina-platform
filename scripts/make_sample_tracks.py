@@ -65,6 +65,29 @@ def main() -> None:
         rows.append(event("538077421", "TESSALY STAR", t, 36.30 + 0.002 * (i % 20), -24.60 + 0.012 * (i % 20),
                           14.0, 75.0 if (i // 20) % 2 == 0 else 255.0, ferry))
 
+    # A cargo ship whose reported position jumps about 50 nautical miles for one report and back: the policy's
+    # "possible spoofing" case.
+    ms = {"name": "MERIDIAN SPIRIT", "ship_type": "general cargo"}
+    for i, t in enumerate(every(datetime(2026, 3, 3, 6, 0, tzinfo=UTC), datetime(2026, 3, 3, 12, 0, tzinfo=UTC), 20)):
+        lat, lon = 36.10 + 0.04 * i, -25.20 + 0.05 * i
+        if t == datetime(2026, 3, 3, 9, 0, tzinfo=UTC):
+            lat, lon = lat + 0.82, lon - 0.15  # the spoofed report
+        rows.append(event("538055601", "MERIDIAN SPIRIT", t, lat, lon, 12.0, 45.0, ms))
+
+    # Two fishing vessels that meet at sea with AIS on: about 2.5 hours side by side at under 2 knots.
+    meet = (35.95, -24.90)
+    for name, mmsi, side in (("TERN ROSE", "538066702", 1), ("GULL BAY", "538066703", -1)):
+        meta = {"name": name, "ship_type": "fishing"}
+        for i, t in enumerate(every(datetime(2026, 3, 4, 1, 0, tzinfo=UTC), datetime(2026, 3, 4, 8, 0, tzinfo=UTC),
+                                    15)):
+            minutes = i * 15
+            if 120 <= minutes <= 270:  # alongside, drifting together
+                lat, lon, kn = meet[0] + 0.0005 * side, meet[1] + 0.0003 * (minutes - 120) / 15, 0.8
+            else:
+                k = (120 - minutes) / 15 if minutes < 120 else (minutes - 270) / 15
+                lat, lon, kn = meet[0] + 0.03 * k * side, meet[1] - 0.02 * k, 8.5
+            rows.append(event(mmsi, name, t, lat, lon, kn, 90.0 + 90 * side, meta))
+
     rows.sort(key=lambda r: (r["ts"], r["external_id"]))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))

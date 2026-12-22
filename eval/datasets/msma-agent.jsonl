@@ -17,3 +17,6 @@
 {"id": "fleet-day", "question": "Which vessels went dark on 1 March 2026?", "tools": ["find_reporting_gaps"], "facts": ["Kestrel Dawn sent no position reports for 5 hours 40 minutes", "Sable Horizon"], "sources": ["track"]}
 {"id": "fleet-threshold", "question": "Which ships stopped transmitting for more than 5 hours?", "tools": ["find_reporting_gaps"], "facts": ["Kestrel Dawn"], "sources": ["track"]}
 {"id": "fleet-nodata", "question": "Which vessels went dark in the last 6 hours?", "tools": ["find_reporting_gaps"], "unanswerable": true}
+{"id": "anom-meet", "question": "Were there any suspicious ship-to-ship meetings?", "tools": ["find_anomalies"], "facts": ["Kestrel Dawn and Sable Horizon both stopped reporting at the same time", "Tern Rose and Gull Bay"], "sources": ["track"]}
+{"id": "anom-spoof", "question": "Has any vessel's position been spoofed?", "tools": ["find_anomalies"], "facts": ["Meridian Spirit", "51.9 nautical miles"], "sources": ["track"]}
+{"id": "anom-entity", "question": "Did the Kestrel Dawn do anything unusual?", "tools": ["find_anomalies"], "facts": ["Sable Horizon", "5 hours 40 minutes"], "sources": ["track"]}

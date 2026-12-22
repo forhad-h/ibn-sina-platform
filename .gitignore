@@ -81,3 +81,6 @@ briefing-eval-report.json
 eval/agent-report.json
 agent-eval-report.json
 agent-rephrased-eval-report.json
+eval/anomaly-report.json
+anomaly-eval-report.json
+holdout-anomaly-eval-report.json

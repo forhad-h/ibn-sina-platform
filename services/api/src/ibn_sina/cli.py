@@ -300,13 +300,13 @@ def cmd_reindex(args: argparse.Namespace) -> int:
     return 0
 
 
-def _load_tracks(services: Services, path: str) -> None:
+def _load_tracks(positions, path: str) -> None:
     from ibn_sina.positions import ingest, load_jsonl
 
     p = Path(path)
     files = sorted(p.rglob("*.jsonl")) if p.is_dir() else [p]
     for f in files:
-        ingest(services.positions, load_jsonl(f.read_text()))
+        ingest(positions, load_jsonl(f.read_text()))
 
 
 def cmd_positions(args: argparse.Namespace) -> int:
@@ -387,7 +387,7 @@ def cmd_eval_agent(args: argparse.Namespace) -> int:
     try:
         ingest_paths(services, [args.corpus], quiet=True)
         if args.tracks:
-            _load_tracks(services, args.tracks)
+            _load_tracks(services.positions, args.tracks)
         report = run_agent_eval(services.agent, services.store, load_agent_dataset(args.dataset),
                                 suite=Path(args.dataset).stem)
     finally:
@@ -401,6 +401,54 @@ def cmd_eval_agent(args: argparse.Namespace) -> int:
     if args.output:
         Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
     thresholds = {name: getattr(args, f"min_{name}") for name in AGENT_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
+def cmd_anomalies(args: argparse.Namespace) -> int:
+    from ibn_sina.agent.tools import ToolError, _parse_time
+
+    services = build_services(Settings())
+    try:
+        try:
+            since, until = _parse_time(args.since, "since"), _parse_time(args.until, "until")
+        except ToolError as exc:
+            raise SystemExit(str(exc)) from exc
+        found = services.anomalies.detect(since, until, args.type or None, None, args.min_severity, args.asset,
+                                          args.limit)
+    finally:
+        services.close()
+    if args.json:
+        print(json.dumps([a.to_dict() for a in found], indent=2))
+        return 0
+    if not found:
+        print("No anomalies detected.")
+    for a in found:
+        names = " + ".join(x["name"] for x in a.assets)
+        print(f"[{a.severity}] {a.type} {names} ({a.id})" + (f" verdict: {a.verdict}" if a.verdict else ""))
+        print(f"  {a.explanation}")
+    return 0
+
+
+def cmd_eval_anomalies(args: argparse.Namespace) -> int:
+    from ibn_sina.anomalies import AnomalyService
+    from ibn_sina.eval.anomalies import ANOMALY_METRICS, load_anomaly_dataset, run_anomaly_eval
+    from ibn_sina.positions import MemoryPositionStore
+
+    store = MemoryPositionStore()
+    _load_tracks(store, args.tracks)
+    report = run_anomaly_eval(AnomalyService(store), load_anomaly_dataset(args.dataset), Path(args.dataset).stem)
+    for p in report.problems:
+        print(f"  {p}")
+    print(f"\n{report.suite}: {report.detections} detections, {report.labels} labelled anomalies")
+    for name in ANOMALY_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in ANOMALY_METRICS
                   if getattr(args, f"min_{name}") is not None}
     failures = report.failures(thresholds)
     for f in failures:
@@ -513,6 +561,26 @@ def build_parser() -> argparse.ArgumentParser:
     for name in AGENT_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_agent)
+
+    p = sub.add_parser("anomalies", help="anomalies detected in position tracks (dark, jumps, meetings)")
+    p.add_argument("--since")
+    p.add_argument("--until")
+    p.add_argument("--type", action="append", choices=["dark", "position_jump", "coordinated_dark", "encounter"])
+    p.add_argument("--min-severity", choices=["low", "medium", "high"], default="low")
+    p.add_argument("--asset", help="external id (MMSI, ICAO24) or name")
+    p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_anomalies)
+
+    p = sub.add_parser("eval-anomalies", help="backtest the anomaly detectors on labelled tracks")
+    p.add_argument("--tracks", default="samples/tracks")
+    p.add_argument("--dataset", default="eval/datasets/msma-anomalies.jsonl")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.anomalies import ANOMALY_METRICS
+
+    for name in ANOMALY_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_anomalies)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)

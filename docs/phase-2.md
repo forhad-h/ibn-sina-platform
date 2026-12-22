@@ -20,6 +20,7 @@ question ──► runner (offline planner, or Claude tool use)
              Toolbox ── search_documents     (Phase 1 hybrid retrieval, graph retriever included)
                │      ── find_entities, entity_profile, entity_connection   (Phase 3 entity graph)
                │      ── track_positions, find_reporting_gaps           (position events v1)
+               │      ── find_anomalies                                 (Phase 5 detectors)
                │   every result adds numbered sources: passages, entity facts, relation evidence,
                │   position reports, computed reporting gaps
                ▼
@@ -59,6 +60,7 @@ question ──► runner (offline planner, or Claude tool use)
 | `entity_connection` | shortest relation path | the evidence sentence for each hop |
 | `track_positions` | one vessel's or aircraft's fixes, matched by MMSI, ICAO24, registration or the IMO in `asset_metadata` | last fix, earliest fix, each gap of an hour or more |
 | `find_reporting_gaps` | every asset's fixes in a window and an optional bounding box | one computed gap per asset |
+| `find_anomalies` | the Phase 5 detectors (see `docs/phase-5.md`) | one explained anomaly each |
 
 Sources are numbered across the whole run and de-duplicated, so the same sentence keeps its number however
 many tools return it.
@@ -126,11 +128,11 @@ store. Metrics:
 
 | Set | Questions | Result |
 |---|---|---|
-| `eval/datasets/msma-agent.jsonl` (written alongside the planner) | 19 | 1.0 on every metric |
-| `eval/datasets/msma-agent-rephrased.jsonl` (written afterwards, run once before any change) | 15 | untuned: tool accuracy 0.923, source accuracy 0.80, the rest 1.0; 1.0 after one generic fix |
+| `eval/datasets/msma-agent.jsonl` (written alongside the planner) | 22 | 1.0 on every metric |
+| `eval/datasets/msma-agent-rephrased.jsonl` (written afterwards, run once before any change) | 17 | untuned: tool accuracy 0.923, source accuracy 0.80, the rest 1.0; 1.0 after one generic fix |
 
 The fix: when a question asks for a track ("the track for IMO 9372212"), an identifier names the asset; it
-doesn't ask for the identifier. Two fleet questions were added to the rephrased set later. One exposed a gap
+doesn't ask for the identifier. Fleet and anomaly questions were added to the rephrased set later (the anomaly ones passed on their first run). One exposed a gap
 in the eval (a negative answer can't cite a source), now scored as a "negative" question.
 
 CI gates both sets: the first at 0.95 and above (citation validity and abstention at 1.0), the rephrased set

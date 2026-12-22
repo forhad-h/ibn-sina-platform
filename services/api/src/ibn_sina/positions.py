@@ -102,6 +102,15 @@ class PositionStore(Protocol):
     def count(self, since: datetime | None = None, until: datetime | None = None) -> int:
         """How many fixes fall in the window (to tell "nobody went dark" from "no data")."""
 
+    def window(self, since: datetime | None = None, until: datetime | None = None,
+               asset_type: str | None = None, limit: int = 200_000) -> list[Fix]:
+        """Every fix in the window, oldest first (the input to anomaly detection)."""
+
+    def verdicts(self, anomaly_ids: list[str]) -> dict[str, tuple[str, str]]:
+        """Analysts' verdicts ("true" or "false", note) on anomalies, by anomaly id."""
+
+    def set_verdict(self, anomaly_id: str, verdict: str, note: str = "") -> None: ...
+
     def gaps(self, min_gap: timedelta, since: datetime | None = None, until: datetime | None = None,
              bbox: tuple[float, float, float, float] | None = None, asset_type: str | None = None,
              limit: int = 50) -> list[Gap]:
@@ -165,7 +174,14 @@ def _in_bbox(f: Fix, bbox) -> bool:
 class MemoryPositionStore:
     def __init__(self) -> None:
         self._fixes: dict[str, Fix] = {}
+        self._verdicts: dict[str, tuple[str, str]] = {}
         self._lock = threading.Lock()
+
+    def verdicts(self, anomaly_ids):
+        return {i: self._verdicts[i] for i in anomaly_ids if i in self._verdicts}
+
+    def set_verdict(self, anomaly_id, verdict, note="") -> None:
+        self._verdicts[anomaly_id] = (verdict, note)
 
     def add(self, fixes: list[Fix]) -> int:
         new = 0
@@ -194,6 +210,13 @@ class MemoryPositionStore:
             return sum(1 for f in self._fixes.values()
                        if (since is None or f.ts >= since) and (until is None or f.ts <= until))
 
+    def window(self, since=None, until=None, asset_type=None, limit=200_000) -> list[Fix]:
+        with self._lock:
+            out = [f for f in self._fixes.values() if (since is None or f.ts >= since)
+                   and (until is None or f.ts <= until) and (asset_type is None or f.asset_type == asset_type)]
+        out.sort(key=lambda f: f.ts)
+        return out[:limit]
+
     def gaps(self, min_gap, since=None, until=None, bbox=None, asset_type=None, limit=50) -> list[Gap]:
         with self._lock:
             fixes = list(self._fixes.values())
@@ -205,6 +228,18 @@ class PgPositionStore:
 
     def __init__(self, pool) -> None:
         self._pool = pool
+
+    def verdicts(self, anomaly_ids):
+        with self._pool.connection() as conn:
+            rows = conn.execute("SELECT anomaly_id, verdict, note FROM anomaly_feedback WHERE anomaly_id = ANY(%s)",
+                                (list(anomaly_ids),)).fetchall()
+        return {r["anomaly_id"]: (r["verdict"], r["note"]) for r in rows}
+
+    def set_verdict(self, anomaly_id, verdict, note="") -> None:
+        with self._pool.connection() as conn:
+            conn.execute("INSERT INTO anomaly_feedback (anomaly_id, verdict, note) VALUES (%s, %s, %s) "
+                         "ON CONFLICT (anomaly_id) DO UPDATE SET verdict = EXCLUDED.verdict, note = EXCLUDED.note, "
+                         "updated_at = NOW()", (anomaly_id, verdict, note))
 
     def add(self, fixes: list[Fix]) -> int:
         from psycopg.types.json import Jsonb
@@ -272,6 +307,14 @@ class PgPositionStore:
             return conn.execute("SELECT count(*) AS n FROM position_events WHERE (%s::timestamptz IS NULL OR "
                                 "ts >= %s) AND (%s::timestamptz IS NULL OR ts <= %s)",
                                 (since, since, until, until)).fetchone()["n"]
+
+    def window(self, since=None, until=None, asset_type=None, limit=200_000) -> list[Fix]:
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT event FROM position_events WHERE (%s::timestamptz IS NULL OR ts >= %s) AND "
+                "(%s::timestamptz IS NULL OR ts <= %s) AND (%s::text IS NULL OR asset_type = %s) ORDER BY ts LIMIT %s",
+                (since, since, until, until, asset_type, asset_type, limit)).fetchall()
+        return [Fix.of(r["event"]) for r in rows]
 
     def gaps(self, min_gap, since=None, until=None, bbox=None, asset_type=None, limit=50) -> list[Gap]:
         # Consecutive fixes per asset with LAG; only pairs at least min_gap apart leave the database.

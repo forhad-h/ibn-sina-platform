@@ -144,6 +144,10 @@ FLEET = re.compile(r"\b(?:which|what|any|list|show|find)\b.*\b(?:vessels?|ships?
                    r"boats?)\b", re.I)
 DARK = re.compile(r"\b(?:dark|gaps?|stopped\s+(?:transmitting|reporting)|silent|switched\s+off|turned\s+off|"
                   r"no\s+(?:ais|position))\b", re.I)
+ANOMALY = re.compile(r"\b(?:anomal\w*|suspicious|unusual|odd|spoof\w*|jump\w*|rendezvous|meet|meets|met|meeting|"
+                     r"encounters?|ship-to-ship|sts)\b", re.I)
+_JUMP = re.compile(r"\b(?:spoof\w*|jump\w*|fake|false\s+position)\b", re.I)
+_MEET = re.compile(r"\b(?:rendezvous|meet|meets|met|meeting|encounters?|ship-to-ship|sts|together)\b", re.I)
 _LAST = re.compile(r"\b(?:last|past)\s+(\d+)\s*(hours?|hrs?|days?)\b", re.I)
 _MIN = re.compile(r"\b(?:longer|more|over|at\s+least)\s+(?:than\s+)?(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b", re.I)
 _MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
@@ -168,7 +172,16 @@ class OfflinePlanner:
         step: tuple[str, dict[str, Any]] | None = None
         intent = "documents"
         vehicles = [e for e in ents if e.entity_type in ("vessel", "aircraft")]
-        if FLEET.search(question) and DARK.search(question) and not vehicles:
+        if ANOMALY.search(question) and (vehicles or not ents):
+            args = {k: v for k, v in _gap_args(question).items() if k in ("since", "until")}
+            types = (["position_jump"] if _JUMP.search(question) else []) + \
+                (["coordinated_dark", "encounter"] if _MEET.search(question) else [])
+            if types:
+                args["types"] = types
+            if vehicles:
+                args["entity"] = vehicles[0].id
+            step, intent = ("find_anomalies", args), "anomalies"
+        elif FLEET.search(question) and DARK.search(question) and not vehicles:
             step, intent = ("find_reporting_gaps", _gap_args(question)), "fleet"
         elif CONNECTION.search(question) and len(ents) >= 2:
             step, intent = ("entity_connection", {"from": ents[0].id, "to": ents[1].id}), "connection"
@@ -190,6 +203,9 @@ class OfflinePlanner:
                     parts.append(self._connection_text(out))
                 elif intent == "fleet":
                     parts.append(self._fleet_text(out))
+                elif intent == "anomalies":
+                    parts.append(out.text if out.empty else " ".join(
+                        _cite_each(a["explanation"], self._cite([a["ref"]])) for a in out.data["anomalies"]))
                 elif intent == "track":
                     parts.append(self._track_text(out))
                 else:
@@ -287,6 +303,12 @@ def _gap_args(question: str, now: datetime | None = None) -> dict[str, Any]:
             return args
         args["since"], args["until"] = first.isoformat(), (last + timedelta(days=1)).isoformat()
     return args
+
+
+def _cite_each(text: str, cite: str) -> str:
+    """Put the citation on every sentence of a multi-sentence explanation."""
+    parts = re.split(r"(?<=\.)\s+(?=[A-Z])", text.strip())
+    return " ".join(f"{p.rstrip('.')} {cite}." for p in parts if p)
 
 
 def _clause(subject: str, label: str, obj: str) -> str:
