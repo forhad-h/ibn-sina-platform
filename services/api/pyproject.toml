@@ -1,7 +1,7 @@
 [project]
 name = "ibn-sina"
 version = "0.1.0"
-description = "Ibn Sina: AI-augmented intelligence analysis. Document Q&A with citations and automated briefings."
+description = "Ibn Sina: AI-augmented intelligence analysis. Cited document Q&A, automated briefings and an entity graph."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -26,6 +26,8 @@ dependencies = [
 [project.optional-dependencies]
 # Local ONNX embeddings and cross-encoder re-ranking (downloads models from Hugging Face on first use).
 local = ["fastembed>=0.5"]
+# Model-based entity extraction (IBN_SINA_ENTITY_EXTRACTOR=gliner or spacy); models download on first use.
+ner = ["gliner>=0.2", "spacy>=3.7"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]

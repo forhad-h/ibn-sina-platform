@@ -60,6 +60,30 @@ jobs:
           --min-source-precision 0.85 --min-fact-recall 0.85 --min-section-coverage 0.7
           --min-citation-coverage 1.0 --min-mean-support 0.9 --min-briefing-accuracy 0.7
           --min-abstention-accuracy 1.0
+      - name: "Entity eval gate (rule-based extractor)"
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: >
+          ibn-sina eval-entities --output entity-eval-report.json
+          --min-entity-recall 0.95 --min-entity-precision 0.95 --min-merge-accuracy 0.95
+          --min-distinct-accuracy 1.0 --min-relation-recall 0.9 --min-relation-precision 0.9
+          --min-evidence-coverage 1.0 --min-lookup-accuracy 0.9
+      - name: "Held-out entity eval (documents the rules were not written against)"
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: >
+          ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl
+          --output holdout-entity-eval-report.json
+          --min-entity-recall 0.85 --min-entity-precision 0.85 --min-merge-accuracy 0.85
+          --min-distinct-accuracy 1.0 --min-relation-recall 0.7 --min-relation-precision 0.85
+          --min-evidence-coverage 1.0 --min-lookup-accuracy 0.75
+      - name: Shared contracts still match the pinned bayt-al-hikma release
+        working-directory: .
+        run: python scripts/check_shared_spec.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,6 +91,8 @@ jobs:
           path: |
             eval-report.json
             briefing-eval-report.json
+            entity-eval-report.json
+            holdout-entity-eval-report.json
 
   docker:
     runs-on: ubuntu-latest
@@ -89,5 +115,22 @@ jobs:
           head -c 5 /tmp/brief.pdf | grep -q '%PDF'
           curl -fsS -X POST http://localhost:8000/api/briefings/verify -F file=@/tmp/brief.pdf | tee /tmp/verify.json
           grep -q '"authentic":true' /tmp/verify.json
+          curl -fsS 'http://localhost:8000/api/entities?q=9481738' | tee /tmp/entities.json
+          grep -q '"name":"Kestrel Dawn"' /tmp/entities.json
+          eid=$(python3 -c 'import json; print(json.load(open("/tmp/entities.json"))["items"][0]["id"])')
+          curl -fsS "http://localhost:8000/api/entities/$eid/dossier" | grep -q 'owned_by'
+      - name: Load the entity graph into Neo4j from the Cypher export
+        run: |
+          docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher
+          docker run -d --name neo4j -e NEO4J_AUTH=neo4j/ibnsina-ci-test neo4j:5
+          for i in $(seq 1 90); do
+            docker exec neo4j cypher-shell -u neo4j -p ibnsina-ci-test "RETURN 1" >/dev/null 2>&1 && break; sleep 2
+          done
+          docker exec -i neo4j cypher-shell -u neo4j -p ibnsina-ci-test < /tmp/graph.cypher
+          docker exec -i neo4j cypher-shell -u neo4j -p ibnsina-ci-test < /tmp/graph.cypher
+          docker exec neo4j cypher-shell -u neo4j -p ibnsina-ci-test --format plain \
+            "MATCH (v:Vessel {name: 'Kestrel Dawn'})-[r:OWNED_BY]->(o:Organization) RETURN o.name, r.evidence_count" \
+            | tee /tmp/neo4j.txt
+          grep -q Varrow /tmp/neo4j.txt
       - if: failure()
         run: docker compose logs

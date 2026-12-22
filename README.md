@@ -5,7 +5,7 @@
 **LLM-native reasoning over the full intelligence data lake.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: Phases 1 and 4](https://img.shields.io/badge/Status-Phases%201%20%2B%204%20(RAG%20%2B%20briefings)-blueviolet)](#repository-status)
+[![Status: Phases 1, 3 and 4](https://img.shields.io/badge/Status-Phases%201%2C%203%20%2B%204%20(RAG%2C%20entity%20graph%2C%20briefings)-blueviolet)](#repository-status)
 [![CI](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml)
 [![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
@@ -20,20 +20,26 @@
 
 ## Repository Status
 
-**Phase 1 (document ingestion + RAG with citations) and Phase 4 (automated briefings) are built and run
-locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
+**Phase 1 (document ingestion + RAG with citations), Phase 3 (entity resolution and the entity graph) and
+Phase 4 (automated briefings) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
 `[n]` markers link to the exact passages (and PDF pages) that support them. Ask for a briefing ("Brief me
 on X for the next 30 days", or on a schedule) and get a multi-section PDF in which every statement cites
-its source, with classification banners, a watermark and a tamper-evident signature. Phases 2, 3 and 5–7,
-and the maps and telemetry charts in Phase 4, depend on the upstream data lake.
+its source, with classification banners, a watermark and a tamper-evident signature. Look up a ship, person,
+organisation or place ("MV Kestrel Dawn", "IMO 9481738") and get one entity resolved across every document,
+with its owner, master, flag, watchlist status, timeline and graph, each fact linked to the sentence that
+states it. Phases 2 and 5–7, the maps and telemetry charts in Phase 4, and the AIS/sanctions feeds in Phase 3
+depend on the upstream data lake.
 
 | Path | What it is |
 |---|---|
 | `services/api/` | FastAPI service: ingestion, hybrid retrieval, answer generation, chat API, built-in chat UI, CLI |
-| `samples/` | Six fictional policy documents (a made-up maritime authority) used for the demo, tests and eval |
+| `samples/` | Ten fictional documents (a made-up maritime authority, an incident report, a watchlist, port records and a news story) used for the demo, tests and eval |
 | `eval/datasets/` | Question and briefing sets with expected sources and key facts, including topics the corpus doesn't cover |
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
+| `docs/phase-3.md` | How entities are extracted, resolved and linked; the dossier, graph retrieval, evals and what is deferred |
 | `docs/phase-4.md` | How briefings are generated, checked, rendered, signed and scheduled; what is deferred |
+| `eval/holdout/` | Documents the entity rules were not written against, for a more honest entity eval |
+| `services/api/src/ibn_sina/spec/` | Contracts shared with the other platforms, copied from [bayt-al-hikma](https://github.com/forhad-h/bayt-al-hikma) at a pinned tag |
 | `docker-compose.yml` | Postgres 16 with pgvector, the API, and an optional Ollama profile |
 
 ## Getting Started
@@ -68,7 +74,13 @@ make dev              # API + UI on http://localhost:8000 with an in-memory stor
 make test             # unit + API tests (set IBN_SINA_TEST_DATABASE_URL to include Postgres tests)
 make eval             # score retrieval, citations and answers on eval/datasets/msma-qa.jsonl
 make eval-briefings   # score briefings on eval/datasets/msma-briefings.jsonl
+make eval-entities    # score entity extraction, resolution and relations (and eval-entities-holdout)
 ```
+
+**Entities:** open the *Entities* tab, or run `docker compose exec api ibn-sina entities show "Kestrel Dawn"`.
+Entities are extracted when documents are uploaded (`ibn-sina entities rebuild` re-extracts everything, for
+instance after `IBN_SINA_ENTITY_EXTRACTOR=anthropic`). `make graph-export` writes the graph as Cypher for Neo4j.
+See [docs/phase-3.md](docs/phase-3.md).
 
 **Briefings:** open the *Briefings* tab in the UI, or run
 `docker compose exec api ibn-sina brief "Brief me on dark vessels in the strait" -o /tmp/b.pdf`
@@ -84,6 +96,9 @@ self-signed development key. See [docs/phase-4.md](docs/phase-4.md).
 Briefings: `POST /api/briefings` (`{"request": "Brief me on X for the next 30 days"}` or explicit fields),
 `GET /api/briefings[/{id}[/file|/html|/markdown]]`, `POST /api/briefings/verify` (multipart `file`),
 and schedules under `/api/briefing-schedules`.
+Entities: `GET /api/entities?q=` (name, alias or identifier), `GET /api/entities/{id}/dossier`,
+`/api/entities/{id}/graph`, `/api/graph/path?from=&to=`, `/api/graph/export?format=cypher`,
+`POST /api/entities/{id}/merge|split`, and upstream records under `/api/entity-feeds/{source}`.
 
 ---
 
@@ -615,13 +630,14 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 3 — Knowledge Graph + Entity Resolution (Weeks 5-7)
 **Goal**: Link the same entity across documents, news, and OSINT feeds
 
-- [ ] Entity extraction (spaCy + GLiNER for zero-shot)
-- [ ] Entity resolution (Wikidata linking, fuzzy matching)
-- [ ] Neo4j graph population (Person, Org, Vessel, Aircraft, Location, Event)
-- [ ] Relationship extraction (REBEL or LLM-based)
-- [ ] Entity dossier pages (unified view: who/what is this entity?)
-- [ ] Graph-based retrieval (find related entities)
-- [ ] Graph visualization (Neo4j Bloom or custom D3)
+- [x] Entity extraction (rule-based by default; GLiNER, spaCy or Claude as options)
+- [x] Entity resolution (identifiers such as IMO/MMSI, normalised names, acronyms, surnames, fuzzy matching, analyst merge/split; optional Wikidata linking)
+- [x] Graph population (Postgres as the system of record; re-runnable Cypher export loads Neo4j with Person, Organization, Vessel, Aircraft, Location, Event labels)
+- [x] Relationship extraction (rule-based cues or Claude, every relation tied to the sentence that states it)
+- [x] Entity dossier pages (unified view with cited facts, relations, timeline and documents)
+- [x] Graph-based retrieval (entities named in a question bring in their passages; neighbourhoods and shortest paths)
+- [x] Graph visualization (custom force-directed SVG in the built-in UI)
+- [ ] Upstream feeds (AIS history, sanctions lists, news) through the feed plug-in, once the data lake exists
 
 **Deliverable**: Type "MV Shandong" → see vessel, owner, recent news, sanctions status, AIS history, related events — all linked.
 
