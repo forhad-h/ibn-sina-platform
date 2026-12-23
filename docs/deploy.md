@@ -12,7 +12,7 @@ assumes one host; the same pieces scale out as described under *More than one AP
 | identity provider | Keycloak (or any OpenID Connect provider) | yours; `deploy/keycloak/ibn-sina-realm.json` is a starting point |
 | model | Claude (Anthropic API) or a model on your own GPUs through vLLM | optional; without one, answers are extractive |
 | proxy | TLS in front of the API | `deploy/Caddyfile` |
-| OpenTelemetry Collector | receives traces and metrics | optional; shared with the other platforms |
+| OpenTelemetry Collector | receives traces and metrics | optional; al-Idrisi's shared stack (Collector + OpenObserve), see docs/observability.md |
 
 ## Production checklist
 
@@ -126,4 +126,3 @@ Several API containers can share one database behind a load balancer:
 * A measured load test at 1,000 concurrent conversations on production-sized hardware: docs/load-test.md has the
   tool, results up to 1,000 on a 4-core sandbox, and a sizing estimate.
 * Kubernetes manifests or a Helm chart; the compose overlay is the reference deployment.
-* The shared OpenTelemetry Collector stack, which bayt-al-hikma will provide (al-Idrisi Plan 07).
