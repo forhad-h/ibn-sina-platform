@@ -1,0 +1,83 @@
+{
+  "realm": "ibn-sina",
+  "enabled": true,
+  "displayName": "Ibn Sina (development)",
+  "sslRequired": "external",
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 3600,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      { "name": "viewer", "description": "Read documents, briefings, entities, tracks and analyses; chat" },
+      { "name": "analyst", "description": "Viewer plus the research assistant, analyses, uploads and briefings" },
+      { "name": "reviewer", "description": "Analyst plus approving course-of-action analyses" },
+      { "name": "ingest", "description": "Feeds: upload documents and position reports" },
+      { "name": "auditor", "description": "Viewer plus the audit log and reading any conversation" },
+      { "name": "admin", "description": "Everything" },
+      { "name": "clearance-unclassified", "description": "Cleared for UNCLASSIFIED material" },
+      { "name": "clearance-confidential", "description": "Cleared up to CONFIDENTIAL" },
+      { "name": "clearance-secret", "description": "Cleared up to SECRET" },
+      { "name": "clearance-top_secret", "description": "Cleared up to TOP SECRET" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "ibn-sina-web",
+      "name": "Ibn Sina web page",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8000/*"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8000/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "ibn-sina-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "ibn-sina-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ana",
+      "enabled": true,
+      "email": "ana@example.test",
+      "emailVerified": true,
+      "firstName": "Ana",
+      "lastName": "Analyst",
+      "credentials": [{ "type": "password", "value": "ana-dev-password", "temporary": false }],
+      "realmRoles": ["analyst", "clearance-secret"]
+    },
+    {
+      "username": "vic",
+      "enabled": true,
+      "email": "vic@example.test",
+      "emailVerified": true,
+      "firstName": "Vic",
+      "lastName": "Viewer",
+      "credentials": [{ "type": "password", "value": "vic-dev-password", "temporary": false }],
+      "realmRoles": ["viewer", "clearance-unclassified"]
+    },
+    {
+      "username": "rev",
+      "enabled": true,
+      "email": "rev@example.test",
+      "emailVerified": true,
+      "firstName": "Rev",
+      "lastName": "Reviewer",
+      "credentials": [{ "type": "password", "value": "rev-dev-password", "temporary": false }],
+      "realmRoles": ["reviewer", "clearance-secret"]
+    }
+  ]
+}

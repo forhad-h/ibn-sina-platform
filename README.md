@@ -742,6 +742,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Policy enforcement (roles to permissions for every route and every assistant tool; OPA or Cerbos can replace the in-process table)
 - [x] Authentication (API tokens, or OIDC bearer tokens with Keycloak realm roles) and clearance filtering of documents, entities, briefings and workflows
 - [x] Ownership: conversations and analyses are private to their starter (auditors may read, reviewers see analyses)
+- [x] Web sign-in with Keycloak (Authorization Code + PKCE), a development realm, and a CI job against a real Keycloak (docs/sign-in.md)
 - [ ] RAGAS / DeepEval regression suite in CI
 - [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [ ] OpenLLMetry observability

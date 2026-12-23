@@ -28,6 +28,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
 ROUTES: list[tuple[set[str], str, str]] = [
     ({"GET"}, r"/api/health", "public"),
     ({"GET"}, r"/api/whoami", "public"),
+    ({"GET"}, r"/api/auth/config", "public"),
     ({"GET"}, r"/api/documents(/[^/]+(/chunks)?)?", "documents:read"),
     ({"GET"}, r"/api/chunks/[^/]+", "documents:read"),
     ({"POST", "DELETE"}, r"/api/documents(/[^/]+)?", "documents:write"),

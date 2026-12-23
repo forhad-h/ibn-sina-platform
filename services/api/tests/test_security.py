@@ -227,3 +227,19 @@ def test_misconfiguration_is_refused():
         Authenticator(memory_settings(auth="oidc"), Policy())
     with pytest.raises(ValueError):
         Authenticator(memory_settings(auth="token", api_tokens='[{"user": "x", "sha256": "short"}]'), Policy())
+
+
+def test_clearance_from_keycloak_roles_and_web_sign_in_config():
+    from ibn_sina.security.auth import clearance_from_roles
+
+    assert clearance_from_roles(["analyst", "clearance-confidential", "clearance-secret"]) == "SECRET"
+    assert clearance_from_roles(["clearance-top_secret"]) == "TOP_SECRET"
+    assert clearance_from_roles(["clearance-cosmic", "viewer"]) is None  # unknown levels never count
+    assert clearance_from_roles([]) is None
+    auth = Authenticator(memory_settings(auth="oidc", oidc_issuer="https://kc.example/realms/intel",
+                                         oidc_audience="ibn-sina-api", oidc_client_id="ibn-sina-web"),
+                         Policy(), jwks_client=object())
+    cfg = auth.web_config(memory_settings(oidc_issuer="https://kc.example/realms/intel", oidc_client_id="ibn-sina-web"))
+    assert cfg["oidc"]["authorization_endpoint"] == "https://kc.example/realms/intel/protocol/openid-connect/auth"
+    assert cfg["oidc"]["token_endpoint"].endswith("/token") and cfg["oidc"]["scope"] == "openid profile"
+    assert Authenticator(memory_settings(), Policy()).web_config(memory_settings()) == {"mode": "none"}

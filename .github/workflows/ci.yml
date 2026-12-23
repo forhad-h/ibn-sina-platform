@@ -138,6 +138,34 @@ jobs:
             workflow-eval-report.json
             redteam-report.json
 
+  keycloak:
+    # Sign-in against a real Keycloak with the development realm: login form, PKCE, roles, clearance, refresh.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start Keycloak with the development realm
+        run: |
+          docker run -d --name keycloak -p 8080:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
+            -v "$PWD/deploy/keycloak:/opt/keycloak/data/import:ro" \
+            quay.io/keycloak/keycloak:26.0 start-dev --import-realm
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:8080/realms/ibn-sina/.well-known/openid-configuration >/dev/null && exit 0
+            sleep 3
+          done
+          docker logs keycloak | tail -50; exit 1
+      - name: Install
+        working-directory: services/api
+        run: pip install -e ".[dev]"
+      - name: Sign-in tests
+        working-directory: services/api
+        env:
+          IBN_SINA_TEST_KEYCLOAK_URL: http://localhost:8080
+        run: pytest -q tests/test_keycloak.py
+
   docker:
     runs-on: ubuntu-latest
     steps:
