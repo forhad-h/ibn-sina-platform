@@ -23,7 +23,8 @@
 **Phase 1 (document ingestion + RAG with citations), Phase 2 (a tool-using research assistant), Phase 3
 (entity resolution and the entity graph), Phase 4 (automated briefings), a first slice of Phase 5 (anomaly
 detection over position tracks) and Phase 6 (a multi-agent course-of-action workflow with an analyst review
-step) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
+step) are built and run locally, with sign-in, role permissions, clearance filtering and a hash-chained audit
+log from Phase 7.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
 `[n]` markers link to the exact passages (and PDF pages) that support them. Ask for a briefing ("Brief me
 on X for the next 30 days", or on a schedule) and get a multi-section PDF in which every statement cites
 its source, with classification banners, a watermark and a tamper-evident signature. Look up a ship, person,
@@ -35,7 +36,7 @@ answer against the sources it cites. Anomaly detection flags dark periods, spoof
 dark together and meetings at sea, each explained and tied to the position reports behind it. Ask for a
 course-of-action analysis and a Planner, Researcher, Analyst, Critic and Editor work it through, then wait for
 an analyst to approve, edit or reject each option before a signed briefing is published. Learned anomaly
-models, Phase 7, live queries against the sister platforms' stores, the maps
+models, the rest of Phase 7, live queries against the sister platforms' stores, the maps
 and telemetry charts in Phase 4, and the sanctions feeds in Phase 3 depend on the upstream data lake.
 Upstream platforms can already push positions in the shared format.
 
@@ -47,6 +48,7 @@ Upstream platforms can already push positions in the shared format.
 | `samples/tracks/` | Fictional AIS tracks (position events v1) that match the sample incident, for the research assistant |
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
 | `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
+| `docs/phase-7.md` | Sign-in (tokens or OIDC), role permissions, clearance filtering and the hash-chained audit log |
 | `docs/phase-6.md` | The course-of-action workflow: roles, the Critic's checks, the review checkpoint, evals and what is deferred |
 | `docs/phase-5.md` | Anomaly detectors, feedback, the backtest (with held-out tracks in `eval/holdout/tracks`) and what is deferred |
 | `docs/phase-3.md` | How entities are extracted, resolved and linked; the dossier, graph retrieval, evals and what is deferred |
@@ -107,6 +109,11 @@ position jumps, coordinated dark periods and meetings at sea in the position dat
 `docker compose exec api ibn-sina analyze "Analyse the Kestrel Dawn situation and recommend courses of action"`
 and then `ibn-sina analyze --run <id> --approve COA-1`. See [docs/phase-6.md](docs/phase-6.md).
 
+**Access control:** set `IBN_SINA_AUTH=token` (tokens made with `ibn-sina token --user ana --role analyst
+--clearance SECRET`) or `IBN_SINA_AUTH=oidc` (Keycloak). Users then see only documents, entities and briefings
+at or below their clearance, and `ibn-sina audit verify` checks the audit chain. See
+[docs/phase-7.md](docs/phase-7.md).
+
 **Entities:** open the *Entities* tab, or run `docker compose exec api ibn-sina entities show "Kestrel Dawn"`.
 Entities are extracted when documents are uploaded (`ibn-sina entities rebuild` re-extracts everything, for
 instance after `IBN_SINA_ENTITY_EXTRACTOR=anthropic`). `make graph-export` writes the graph as Cypher for Neo4j.
@@ -138,6 +145,8 @@ Anomalies: `GET /api/anomalies?since=&until=&types=&bbox=&min_severity=&asset=`,
 Workflows: `POST /api/workflows` (`{"question"}`, runs in the background), `GET /api/workflows/{id}/stream`
 (server-sent events), `GET /api/workflows/{id}`, `POST /api/workflows/{id}/review`
 (`{"decisions": {"COA-1": "approve"}, "edits", "note", "reviewer", "action": "finalize" | "reject"}`).
+Security: `GET /api/whoami`, `GET /api/audit?after=`, `GET /api/audit/verify`; with auth on, send
+`Authorization: Bearer <token>`.
 
 ---
 
@@ -729,8 +738,9 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [ ] Air-gap mode (no external API calls)
 - [ ] Llama Guard / ShieldGemma input-output filtering
 - [ ] Presidio PII redaction on inputs and outputs
-- [ ] Hash-chained audit log for every AI action (reuses Nizam al-Mulk pattern)
-- [ ] OPA policy enforcement (which tools can which users invoke)
+- [x] Hash-chained audit log for every AI action (append-only in Postgres, verifiable; format proposed for the shared package)
+- [x] Policy enforcement (roles to permissions for every route and every assistant tool; OPA or Cerbos can replace the in-process table)
+- [x] Authentication (API tokens, or OIDC bearer tokens with Keycloak realm roles) and clearance filtering of documents, entities, briefings and workflows
 - [ ] RAGAS / DeepEval regression suite in CI
 - [ ] Red-team harness (promptfoo jailbreak tests)
 - [ ] OpenLLMetry observability

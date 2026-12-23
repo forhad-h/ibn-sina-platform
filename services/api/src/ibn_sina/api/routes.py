@@ -16,6 +16,7 @@ from ibn_sina.api.schemas import (
 from ibn_sina.briefing import classification as cls
 from ibn_sina.ingest import UnsupportedFileType
 from ibn_sina.rag.pipeline import ConversationNotFound
+from ibn_sina.security import current as current_principal
 from ibn_sina.services import Services
 
 router = APIRouter(prefix="/api")
@@ -45,7 +46,26 @@ def health(request: Request) -> dict:
         "entity_extractor": s.entities.extractor.name if s.settings.entities_enabled else None,
         "graph_retrieval": s.settings.graph_retrieval,
         "agent": s.agent.runner.name,
+        "auth": s.settings.auth,
     }
+
+
+@router.get("/whoami")
+def whoami() -> dict:
+    """Who the request is acting as, with roles, clearance and permissions."""
+    p = current_principal()
+    return {**p.to_dict(), "permissions": sorted(p.permissions)}
+
+
+@router.get("/audit")
+def audit_records(request: Request, after: int = 0, limit: int = 200) -> list[dict]:
+    return _svc(request).audit.records(max(0, after), max(1, min(limit, 1000)))
+
+
+@router.get("/audit/verify")
+def audit_verify(request: Request) -> dict:
+    """Walk the hash chain and report the first broken record, if any."""
+    return _svc(request).audit.verify()
 
 
 @router.post("/documents", response_model=list[UploadResult])
@@ -76,32 +96,35 @@ async def upload_documents(request: Request, files: list[UploadFile] = File(...)
 
 @router.get("/documents", response_model=list[DocumentOut])
 def list_documents(request: Request) -> list[DocumentOut]:
-    return [DocumentOut.of(d) for d in _svc(request).store.list_documents()]
+    p = current_principal()
+    return [DocumentOut.of(d) for d in _svc(request).store.list_documents() if p.sees(d.classification)]
+
+
+def _visible_document(request: Request, document_id: str):
+    d = _svc(request).store.get_document(document_id)
+    if d is None or not current_principal().sees(d.classification):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    return d
 
 
 @router.get("/documents/{document_id}", response_model=DocumentOut)
 def get_document(request: Request, document_id: str) -> DocumentOut:
     _check_uuid(document_id, "document")
-    d = _svc(request).store.get_document(document_id)
-    if d is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
-    return DocumentOut.of(d)
+    return DocumentOut.of(_visible_document(request, document_id))
 
 
 @router.get("/documents/{document_id}/chunks", response_model=list[ChunkOut])
 def get_document_chunks(request: Request, document_id: str) -> list[ChunkOut]:
     _check_uuid(document_id, "document")
-    s = _svc(request)
-    d = s.store.get_document(document_id)
-    if d is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
-    return [ChunkOut.of(c, d.title) for c in s.store.get_chunks(document_id)]
+    d = _visible_document(request, document_id)
+    return [ChunkOut.of(c, d.title) for c in _svc(request).store.get_chunks(document_id)]
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(request: Request, document_id: str) -> None:
     _check_uuid(document_id, "document")
     s = _svc(request)
+    _visible_document(request, document_id)
     if not s.store.delete_document(document_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
     if s.settings.entities_enabled:
@@ -113,6 +136,9 @@ def get_chunk(request: Request, chunk_id: str) -> ChunkOut:
     _check_uuid(chunk_id, "chunk")
     found = _svc(request).store.get_chunk(chunk_id)
     if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
+    doc = _svc(request).store.get_document(found[0].document_id)
+    if doc is None or not current_principal().sees(doc.classification):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
     return ChunkOut.of(*found)
 

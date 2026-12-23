@@ -23,6 +23,9 @@ from ibn_sina.llm import LLM, build_llm
 from ibn_sina.positions import MemoryPositionStore, PositionStore
 from ibn_sina.rag.pipeline import RagPipeline
 from ibn_sina.retrieval import HybridRetriever, Reranker, build_reranker
+from ibn_sina.security.audit import AuditLog, MemoryAuditStore, PgAuditStore
+from ibn_sina.security.auth import Authenticator
+from ibn_sina.security.policy import Policy
 from ibn_sina.store import Store, build_store
 from ibn_sina.workflows import WorkflowService, build_roles, build_workflow_store
 
@@ -43,6 +46,9 @@ class Services:
     anomalies: AnomalyService
     agent: ResearchAgent
     workflows: WorkflowService
+    policy: Policy
+    auth: Authenticator
+    audit: AuditLog
 
     def close(self) -> None:
         self.store.close()
@@ -77,19 +83,29 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
     anomalies = AnomalyService(positions, make_namer(entities))
     agent = ResearchAgent(store, retriever, entities, positions, agent_runner or build_runner(settings, llm),
                           settings.top_k, settings.history_turns, anomalies=anomalies)
+    policy = Policy.load(settings.policy_file)
+    audit = AuditLog(PgAuditStore(store.pool) if getattr(store, "pool", None) is not None else MemoryAuditStore())
+    agent.audit = audit
     workflows = WorkflowService(build_workflow_store(store), agent, workflow_roles or build_roles(settings, entities),
                                 briefings, store)
+    workflows.audit = audit
+    briefings.audit = audit
+    pipeline = RagPipeline(store, retriever, llm, settings.top_k, settings.history_turns)
+    pipeline.audit = audit
     return Services(
         settings=settings, store=store, embedder=embedder, reranker=reranker, llm=llm,
         ingestor=ingestor,
         retriever=retriever,
-        pipeline=RagPipeline(store, retriever, llm, settings.top_k, settings.history_turns),
+        pipeline=pipeline,
         briefings=briefings,
         entities=entities,
         positions=positions,
         anomalies=anomalies,
         agent=agent,
         workflows=workflows,
+        policy=policy,
+        auth=Authenticator(settings, policy),
+        audit=audit,
     )
 
 

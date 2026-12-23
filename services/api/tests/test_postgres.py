@@ -21,7 +21,7 @@ def pg():
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
                      "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
                      "entity_feed_records, entity_overrides, entities, position_events, anomaly_feedback, "
-                     "workflow_events, workflow_runs CASCADE")
+                     "workflow_events, workflow_runs, audit_log CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -199,3 +199,29 @@ def test_workflow_store_in_postgres(pg):
         runs.get("00000000-0000-0000-0000-000000000000")
     with pytest.raises(WorkflowNotFound):
         runs.get("not-a-uuid")
+
+
+def test_audit_chain_and_clearance_in_postgres(pg):
+    import psycopg
+
+    from ibn_sina.security import Principal, acting_as
+
+    for i in range(3):
+        pg.audit.record("test", str(i), details={"n": i})
+    assert pg.audit.verify()["ok"] and pg.audit.verify()["records"] == 3
+    with psycopg.connect(URL, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.RaiseException):
+            conn.execute("UPDATE audit_log SET actor = 'mallory' WHERE seq = 2")
+        conn.execute("ALTER TABLE audit_log DISABLE TRIGGER audit_log_no_change")
+        conn.execute("UPDATE audit_log SET record = jsonb_set(record, '{details,n}', '7') WHERE seq = 2")
+        conn.execute("ALTER TABLE audit_log ENABLE TRIGGER audit_log_no_change")
+    assert pg.audit.verify()["broken_at"] == 2
+
+    pg.ingestor.ingest_bytes("policy.md", (SAMPLES / "msma-vessel-reporting-policy.md").read_bytes())
+    secret = pg.ingestor.ingest_bytes("s.md", b"# Restricted\n\nThe dark vessel fine was secretly raised to "
+                                      b"90,000 credits by the Watchlist Board.", classification="SECRET").document
+    viewer = Principal("vic", ("viewer",), "UNCLASSIFIED", "token", frozenset({"chat"}))
+    with acting_as(viewer):
+        hits = pg.retriever.retrieve("dark vessel fine credits", 10)
+        assert hits and all(h.chunk.document_id != secret.id for h in hits)
+    assert any(h.chunk.document_id == secret.id for h in pg.retriever.retrieve("dark vessel fine credits", 10))

@@ -15,6 +15,7 @@ from ibn_sina.briefing.generator import BriefingGenerator
 from ibn_sina.briefing.models import Briefing, BriefingRequest
 from ibn_sina.briefing.signing import BriefingSigner, VerifyResult
 from ibn_sina.models import BriefingRecord, ScheduleRecord, new_id
+from ibn_sina.security import current as current_principal
 from ibn_sina.store import Store
 
 log = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ class BriefingService:
         self.signer = signer
         self.watermark = watermark
         self.pdf = render.pdf_available() if pdf is None else pdf
+        self.audit = None
 
     # Creating ------------------------------------------------------------------
     def create(self, request: BriefingRequest, *, schedule_id: str | None = None) -> BriefingRecord:
@@ -83,20 +85,26 @@ class BriefingService:
             schedule_id=schedule_id, latency_ms=int((time.perf_counter() - started) * 1000), created_at=created,
         )
         try:
-            return self.store.add_briefing(record)
+            stored = self.store.add_briefing(record)
         except Exception:
             self.artifacts.delete(key)
             raise
+        if self.audit is not None:
+            self.audit.record("ai.briefing", stored.id, "ok", {
+                "sha256": stored.sha256, "classification": stored.classification, "model": stored.generated_by_model,
+                "documents": stored.sources, "signed": signature is not None, "schedule_id": schedule_id})
+        return stored
 
     # Reading -------------------------------------------------------------------
     def get(self, briefing_id: str) -> BriefingRecord:
         record = self.store.get_briefing(briefing_id)
-        if record is None:
+        if record is None or not current_principal().sees(record.classification):
             raise BriefingNotFound(briefing_id)
         return record
 
     def list(self, limit: int = 100) -> list[BriefingRecord]:
-        return self.store.list_briefings(limit)
+        p = current_principal()
+        return [r for r in self.store.list_briefings(limit) if p.sees(r.classification)]
 
     def delete(self, briefing_id: str) -> None:
         record = self.get(briefing_id)

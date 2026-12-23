@@ -16,6 +16,7 @@ from ibn_sina.api.routes import router
 from ibn_sina.api.workflows import router as workflow_router
 from ibn_sina.briefing.scheduler import BriefingScheduler
 from ibn_sina.config import Settings, get_settings
+from ibn_sina.security.middleware import SecurityMiddleware
 from ibn_sina.services import Services, build_services
 
 
@@ -39,6 +40,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     app = FastAPI(title="Ibn Sina", version=__version__, lifespan=lifespan,
                   description="Document Q&A with citations, automated intelligence briefings and an entity graph.")
+    app.add_middleware(SecurityMiddleware, get_services=lambda scope: getattr(scope["app"].state, "services", None))
     app.include_router(router)
     app.include_router(briefing_router)
     app.include_router(entity_router)

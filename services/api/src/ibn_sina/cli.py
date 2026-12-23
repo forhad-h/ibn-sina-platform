@@ -525,6 +525,37 @@ def cmd_eval_workflows(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_audit(args: argparse.Namespace) -> int:
+    services = build_services(Settings())
+    try:
+        if args.action == "verify":
+            result = services.audit.verify()
+            print(json.dumps(result))
+            return 0 if result["ok"] else 1
+        recs = services.audit.records(args.after, args.limit)
+    finally:
+        services.close()
+    for r in recs:
+        print(f"{r['seq']:6} {r['at'][:19]} {r['actor']['user']:12} {r['action']:22} {r['outcome']:10} "
+              f"{r.get('target') or ''}")
+    return 0
+
+
+def cmd_token(args: argparse.Namespace) -> int:
+    import secrets
+
+    from ibn_sina.security.auth import token_hash
+
+    token = args.token or secrets.token_urlsafe(32)
+    entry = {"user": args.user, "roles": args.role or ["viewer"], "sha256": token_hash(token)}
+    if args.clearance:
+        entry["clearance"] = args.clearance
+    if not args.token:
+        print(f"token (give this to the user; it is not stored): {token}", file=sys.stderr)
+    print(json.dumps(entry))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ibn-sina", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -672,6 +703,19 @@ def build_parser() -> argparse.ArgumentParser:
     for name in WORKFLOW_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_workflows)
+
+    p = sub.add_parser("audit", help="the hash-chained audit log: verify the chain, or list records")
+    p.add_argument("action", choices=["verify", "tail"])
+    p.add_argument("--after", type=int, default=0)
+    p.add_argument("--limit", type=int, default=50)
+    p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("token", help="make an API token entry for IBN_SINA_API_TOKENS (only the hash is kept)")
+    p.add_argument("--user", required=True)
+    p.add_argument("--role", action="append", help="viewer, analyst, reviewer, ingest, auditor, admin")
+    p.add_argument("--clearance", help="UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET or TOP_SECRET")
+    p.add_argument("--token", help="hash this token instead of generating one")
+    p.set_defaults(func=cmd_token)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)

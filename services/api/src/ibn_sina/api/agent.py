@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
 import queue
 import threading
@@ -64,7 +65,8 @@ def agent_stream(request: Request, body: AgentIn) -> StreamingResponse:
         finally:
             events.put(None)
 
-    threading.Thread(target=work, daemon=True).start()
+    ctx = contextvars.copy_context()  # the caller's principal travels with the work
+    threading.Thread(target=ctx.run, args=(work,), daemon=True).start()
 
     def stream() -> Iterator[str]:
         while (event := events.get()) is not None:

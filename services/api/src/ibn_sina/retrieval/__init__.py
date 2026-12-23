@@ -66,7 +66,13 @@ class HybridRetriever:
         self.extra: list[Retriever] = list(extra or [])
 
     def retrieve(self, query: str, top_k: int, document_ids: list[str] | None = None) -> list[ScoredChunk]:
-        """Top passages for ``query``; with ``document_ids``, only from those documents."""
+        """Top passages for ``query``; with ``document_ids``, only from those documents. Documents above the
+        current principal's clearance are never searched."""
+        from ibn_sina.security import visible_document_ids
+
+        document_ids = visible_document_ids(self.store, document_ids)
+        if document_ids is not None and not document_ids:
+            return []
         dense = self.store.vector_search(self.embedder.embed_query(query), self.candidates, document_ids)
         lexical = self.store.lexical_search(query, self.candidates, document_ids)
         lists = {"vector": dense, "lexical": lexical}
