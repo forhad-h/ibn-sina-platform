@@ -77,7 +77,7 @@
     {{ b.sources|length }} sources).{% if b.verification.removed_uncited %} {{ b.verification.removed_uncited }}
     uncited sentence{{ "s" if b.verification.removed_uncited != 1 }} from the writer {{ "were" if b.verification.removed_uncited != 1 else "was" }} removed.{% endif %}
     {% if b.verification.weak_support %} {{ b.verification.weak_support }} statement{{ "s" if b.verification.weak_support != 1 }} paraphrase{{ "" if b.verification.weak_support != 1 else "s" }} {{ "their" if b.verification.weak_support != 1 else "its" }} source loosely; check {{ "them" if b.verification.weak_support != 1 else "it" }} against the cited passage.{% endif %}
-    This is machine-generated analysis from the documents provided; it has not been reviewed by an analyst.
+    {% if b.reviewed_by %}Drafted by a team of AI roles from the documents and data provided, then reviewed and approved by {{ b.reviewed_by }}.{% else %}This is machine-generated analysis from the documents provided; it has not been reviewed by an analyst.{% endif %}
   </div>
 </header>
 

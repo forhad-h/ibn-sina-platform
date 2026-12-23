@@ -247,3 +247,20 @@ CREATE TABLE IF NOT EXISTS anomaly_feedback (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Phase 6: multi-agent workflow runs (state as one JSON document) and their event log for streaming.
+CREATE TABLE IF NOT EXISTS workflow_runs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  kind TEXT NOT NULL,
+  question TEXT NOT NULL,
+  status TEXT NOT NULL,
+  state JSONB NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS workflow_events (
+  run_id UUID REFERENCES workflow_runs(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL,
+  event JSONB NOT NULL,
+  PRIMARY KEY (run_id, seq)
+);

@@ -140,8 +140,8 @@ FOCUS: list[tuple[re.Pattern, tuple[str, ...]]] = [
     (re.compile(r"\b(?:imo|mmsi|identifier|call\s*sign|former(?:ly)?|renamed|previous\s+name)\b", re.I),
      ("IMO", "MMSI", "Call sign", "Former name", "same as")),
 ]
-FLEET = re.compile(r"\b(?:which|what|any|list|show|find)\b.*\b(?:vessels?|ships?|tankers?|aircraft|planes?|assets?|"
-                   r"boats?)\b", re.I)
+FLEET = re.compile(r"\b(?:which|what|any|list|show|find)\s+(?:\w+\s+){0,2}(?:vessels?|ships?|tankers?|aircraft|"
+                   r"planes?|assets?|boats?)\b", re.I)
 DARK = re.compile(r"\b(?:dark|gaps?|stopped\s+(?:transmitting|reporting)|silent|switched\s+off|turned\s+off|"
                   r"no\s+(?:ais|position))\b", re.I)
 ANOMALY = re.compile(r"\b(?:anomal\w*|suspicious|unusual|odd|spoof\w*|jump\w*|rendezvous|meet|meets|met|meeting|"

@@ -4,7 +4,7 @@
 
 *{{ b.template_name }} · as of {{ b.as_of }}{% if b.horizon_days %} · horizon: next {{ b.horizon_days }} days{% endif %} · writer: {{ b.model_id }} · ID {{ b.id }}*
 
-> Every statement cites the source passages that support it ({{ b.verification.statements }} statements, {{ b.sources|length }} sources). Machine-generated from the documents provided; not reviewed by an analyst.
+> Every statement cites the source passages that support it ({{ b.verification.statements }} statements, {{ b.sources|length }} sources). {% if b.reviewed_by %}Drafted by a team of AI roles from the documents and data provided; reviewed and approved by {{ b.reviewed_by }}.{% else %}Machine-generated from the documents provided; not reviewed by an analyst.{% endif %}
 {% for s in b.sections %}
 
 ## {{ s.title }}

@@ -58,7 +58,12 @@ class BriefingService:
     # Creating ------------------------------------------------------------------
     def create(self, request: BriefingRequest, *, schedule_id: str | None = None) -> BriefingRecord:
         started = time.perf_counter()
-        briefing = self.generator.generate(request)
+        return self.publish(self.generator.generate(request), request, schedule_id=schedule_id, started=started)
+
+    def publish(self, briefing: Briefing, request: BriefingRequest, *, schedule_id: str | None = None,
+                started: float | None = None) -> BriefingRecord:
+        """Render, sign and store a briefing that is already written (by the generator, or by a workflow)."""
+        started = time.perf_counter() if started is None else started
         signature = None
         if self.pdf:
             pdf = render.render_pdf(self._html(briefing, request.classification, signed=self.signer is not None))

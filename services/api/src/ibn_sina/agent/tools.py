@@ -11,6 +11,7 @@ platforms push to Ibn Sina.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -190,7 +191,7 @@ class Toolbox:
             page = p.chunk.metadata.get("page")
             n = self._add(("chunk", p.chunk.id), kind="passage", title=p.document_title + (f", page {page}" if page
                                                                                              else ""),
-                          text=" ".join(p.chunk.content.split()), chunk_id=p.chunk.id,
+                          text=_tidy(p.chunk.content), chunk_id=p.chunk.id,
                           document_id=p.chunk.document_id, page=page)
             ns.append(n)
             lines.append(f"[{n}] {self.sources[n - 1].title}\n{self.sources[n - 1].text}")
@@ -422,6 +423,12 @@ def _parse_time(value: str | None, name: str) -> datetime | None:
 
         t = t.replace(tzinfo=UTC)
     return t
+
+
+def _tidy(text: str) -> str:
+    """Collapse spaces but keep line breaks, so headings stay apart from the sentences under them."""
+    lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in text.splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
 def _fmt_hours(hours: float) -> str:

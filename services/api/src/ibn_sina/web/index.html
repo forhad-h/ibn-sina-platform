@@ -58,7 +58,13 @@
   .tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: 1px solid var(--border); background: var(--panel); }
   .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; font: inherit; color: var(--muted); cursor: pointer; }
   .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
-  #chat[hidden], #briefings[hidden], #entities[hidden], #sources-panel[hidden], #verify-panel[hidden], #evidence-panel[hidden] { display: none; }
+  #chat[hidden], #briefings[hidden], #entities[hidden], #sources-panel[hidden], #verify-panel[hidden], #evidence-panel[hidden], #analysis[hidden], #wf-panel[hidden] { display: none; }
+  .lane { font-size: 13px; padding: 3px 0; border-bottom: 1px dashed var(--border); }
+  .lane b { display: inline-block; min-width: 92px; color: var(--accent); }
+  .lane.warning b, .lane.error b { color: var(--warn); }
+  .coa { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin: 10px 0; }
+  .coa input[type=text], .coa textarea { width: 100%; font: inherit; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+  .coa .conf { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   #entities { padding: 20px; overflow: auto; }
   #ent-list li { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 14px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
   #ent-list li:hover .n { text-decoration: underline; }
@@ -107,7 +113,7 @@
     <ul id="docs"></ul>
   </aside>
   <section style="display:flex;flex-direction:column;overflow:hidden">
-  <nav class="tabs"><button id="tab-chat" class="on" type="button">Ask</button><button id="tab-brief" type="button">Briefings</button><button id="tab-ent" type="button">Entities</button></nav>
+  <nav class="tabs"><button id="tab-chat" class="on" type="button">Ask</button><button id="tab-brief" type="button">Briefings</button><button id="tab-ent" type="button">Entities</button><button id="tab-wf" type="button">Analysis</button></nav>
   <section id="chat" style="flex:1;min-height:0">
     <div id="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
@@ -163,8 +169,26 @@
       <div class="dim">Solid lines are relations the documents state; dashed lines mean the two were named in the same sentence. Click a line for its evidence, a node for its dossier.</div>
     </div>
   </section>
+  <section id="analysis" hidden>
+    <div class="panel">
+      <h2>Course of action analysis</h2>
+      <p class="dim" style="margin-top:0">A Planner, a Researcher, an Analyst, a Critic and an Editor work through the documents, the entity graph and the tracks. You review the options before anything is published.</p>
+      <form id="wf-form" style="display:block;padding:0;border:0;background:none">
+        <div class="row"><input class="wide" type="text" id="wf-q" placeholder="Analyse the Kestrel Dawn situation and recommend courses of action" required>
+          <button class="primary" id="wf-go" style="padding:7px 16px">Start</button></div>
+      </form>
+      <div class="status" id="wf-status"></div>
+      <div id="wf-lanes"></div>
+    </div>
+    <div class="panel" id="wf-review" hidden></div>
+    <div class="panel"><h2>Earlier analyses</h2><ul id="wf-list"></ul></div>
+  </section>
   </section>
   <aside id="sources">
+    <div id="wf-panel" hidden>
+      <h2>Sources</h2>
+      <div id="wf-sources"><p class="empty">Sources for the analysis appear here.</p></div>
+    </div>
     <div id="evidence-panel" hidden>
       <h2 id="evidence-title">Evidence</h2>
       <div id="evidence-list"><p class="empty">Click a fact, relation, citation or graph line to see the passages behind it.</p></div>
@@ -382,16 +406,121 @@ const BANNERS = { UNCLASS: "UNCLASSIFIED", TOP_SECRET: "TOP SECRET" };
 const badge = (c) => { const b = el("span", { class: "badge" }, BANNERS[c] || c); b.style.background = COLORS[c] || "#5b2c06"; return b; };
 
 function showTab(which) {
-  const brief = which === "brief", ent = which === "ent", chat = which === "chat";
+  const brief = which === "brief", ent = which === "ent", chat = which === "chat", wf = which === "wf";
   $("#tab-chat").classList.toggle("on", chat); $("#tab-brief").classList.toggle("on", brief); $("#tab-ent").classList.toggle("on", ent);
-  $("#chat").hidden = !chat; $("#briefings").hidden = !brief; $("#entities").hidden = !ent;
+  $("#tab-wf").classList.toggle("on", wf);
+  $("#chat").hidden = !chat; $("#briefings").hidden = !brief; $("#entities").hidden = !ent; $("#analysis").hidden = !wf;
   $("#sources-panel").hidden = !chat; $("#verify-panel").hidden = !brief; $("#evidence-panel").hidden = !ent;
+  $("#wf-panel").hidden = !wf;
+  if (wf) loadRuns();
   if (brief) { loadBriefings(); loadSchedules(); }
   if (ent) { searchEntities(); if (!$("#dossier").dataset.id) loadGraph(); }
 }
 $("#tab-chat").addEventListener("click", () => showTab("chat"));
 $("#tab-brief").addEventListener("click", () => showTab("brief"));
 $("#tab-ent").addEventListener("click", () => showTab("ent"));
+$("#tab-wf").addEventListener("click", () => showTab("wf"));
+
+// Analysis (Phase 6) ------------------------------------------------------------------------------------
+let wfRun = null;
+async function loadRuns() {
+  const runs = await api("/api/workflows");
+  const list = $("#wf-list"); list.replaceChildren();
+  if (!runs.length) { list.append(el("li", { class: "empty" }, "None yet.")); return; }
+  for (const r of runs.slice(0, 10)) list.append(el("li", {}, el("a", { href: "#", class: "ent", onclick: (e) => { e.preventDefault(); openRun(r.id); } }, r.question), el("small", {}, ` ${r.status} · ${r.created_at.slice(0, 16).replace("T", " ")}`)));
+}
+function lane(e) {
+  return el("div", { class: `lane ${e.type}` }, el("b", {}, e.role), " ", e.message);
+}
+function wfSources(run, highlight) {
+  const box = $("#wf-sources"); box.replaceChildren();
+  const KIND = { passage: "document passage", fact: "entity fact", relation: "relation evidence", position: "position report" };
+  for (const s of run.state.sources || []) {
+    if (highlight && s.n !== highlight) continue;
+    box.append(el("div", { class: "source" + (s.n === highlight ? " active" : "") }, el("div", { class: "kind" }, KIND[s.kind] || s.kind), el("div", { class: "title" }, `[${s.n}] ${s.title}`), el("div", { class: "text" }, s.text)));
+  }
+  if (highlight) box.append(el("button", { class: "small", type: "button", onclick: () => wfSources(run) }, "Show all sources"));
+}
+function cited(items, run) {
+  const ul = el("ul", { class: "steps" });
+  for (const s of items) ul.append(el("li", {}, s.text + " ", ...s.citations.map(n => el("button", { class: "cite", type: "button", onclick: () => wfSources(run, n) }, n)), s.kind === "judgement" ? el("i", {}, " (judgement)") : ""));
+  return ul;
+}
+function renderReview(run) {
+  const box = $("#wf-review"); box.hidden = false; box.replaceChildren();
+  const st = run.state;
+  box.append(el("h2", {}, run.status === "awaiting_review" ? "Review" : `Result: ${run.status}`));
+  if (st.assessment?.length) box.append(el("strong", {}, "Situation"), cited(st.assessment, run));
+  for (const c of st.coas || []) {
+    const card = el("div", { class: "coa", "data-id": c.id });
+    const editable = run.status === "awaiting_review";
+    card.append(el("div", { class: "conf" }, `${c.id} · confidence: ${c.confidence}` + (c.decision ? ` · ${c.decision === "approve" ? "approved" : "rejected"}` : "")));
+    if (editable) {
+      const ok = el("input", { type: "checkbox", class: "coa-ok" }); ok.checked = c.confidence !== "unsupported";
+      card.append(el("label", {}, ok, " Approve"));
+      card.append(el("input", { type: "text", class: "coa-title", value: c.title }), el("textarea", { class: "coa-summary", rows: "2" }, c.summary));
+    } else card.append(el("strong", {}, c.title), el("div", {}, c.summary));
+    card.append(el("div", { class: "dim" }, "Actions: " + c.actions.join("; ")));
+    card.append(el("div", {}, "Why:"), cited(c.rationale, run), el("div", {}, "Risks:"), cited(c.risks, run));
+    for (const cv of c.caveats || []) card.append(el("div", { class: "note" }, `Critic: ${cv}`));
+    box.append(card);
+  }
+  const notes = (st.issues || []).filter(i => i.target === "research");
+  for (const i of notes) box.append(el("div", { class: "note" }, i.text));
+  if (run.status === "awaiting_review") {
+    const note = el("textarea", { id: "wf-note", rows: "2", placeholder: "Note for the briefing (optional)", style: "width:100%;margin-top:8px" });
+    box.append(note, el("div", { class: "row" },
+      el("button", { class: "primary", type: "button", style: "padding:7px 16px", onclick: () => submitReview(run, "finalize") }, "Approve and publish"),
+      el("button", { class: "small", type: "button", onclick: () => submitReview(run, "reject") }, "Reject analysis")));
+  } else if (st.briefing_id) {
+    box.append(el("p", {}, "Published: ", el("a", { href: `/api/briefings/${st.briefing_id}/file`, target: "_blank" }, "open the signed briefing")));
+  }
+}
+async function submitReview(run, action) {
+  const decisions = {}, edits = {};
+  for (const card of document.querySelectorAll("#wf-review .coa")) {
+    const id = card.dataset.id;
+    decisions[id] = card.querySelector(".coa-ok").checked ? "approve" : "reject";
+    edits[id] = { title: card.querySelector(".coa-title").value, summary: card.querySelector(".coa-summary").value };
+  }
+  try {
+    const done = await api(`/api/workflows/${run.id}/review`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, decisions, edits, note: $("#wf-note").value }) });
+    wfRun = done; renderReview(done); $("#wf-status").textContent = done.status; loadRuns();
+  } catch (e) { $("#wf-status").textContent = `Review failed: ${e.message}`; }
+}
+async function follow(runId) {
+  const lanes = $("#wf-lanes"); lanes.replaceChildren();
+  const res = await fetch(`/api/workflows/${runId}/stream`);
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const kind = (block.match(/^event: (\w+)/m) || [])[1];
+      const data = JSON.parse(block.split("\n").filter(l => l.startsWith("data: ")).map(l => l.slice(6)).join("\n") || "{}");
+      if (kind === "step") lanes.append(lane(data));
+      if (kind === "status") $("#wf-status").textContent = data.status;
+    }
+  }
+}
+async function openRun(runId) {
+  $("#wf-review").hidden = true;
+  await follow(runId);
+  wfRun = await api(`/api/workflows/${runId}`);
+  $("#wf-status").textContent = wfRun.status + (wfRun.state.error ? `: ${wfRun.state.error}` : "");
+  if (wfRun.state.coas) { renderReview(wfRun); wfSources(wfRun); }
+}
+$("#wf-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const question = $("#wf-q").value.trim(); if (!question) return;
+  $("#wf-go").disabled = true; $("#wf-status").textContent = "Starting…";
+  try { const run = await api("/api/workflows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) }); await openRun(run.id); loadRuns(); }
+  catch (e) { $("#wf-status").textContent = `Failed: ${e.message}`; }
+  finally { $("#wf-go").disabled = false; }
+});
 
 async function loadTemplates() {
   for (const t of await api("/api/briefing-templates")) $("#brief-template").append(el("option", { value: t.key }, t.name));
