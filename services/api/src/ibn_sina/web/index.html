@@ -314,8 +314,9 @@ async function refreshWho() {
   catch (e) { $("#who").textContent = "Token rejected"; }
 }
 $("#token-form").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { newConversation(); loadDocs(); loadHistory(); }); });
-$("#signout").addEventListener("click", () => {
+$("#signout").addEventListener("click", async () => {
   const idToken = sessionStorage.getItem("ibn-sina-id");
+  if (authCfg.oidc) { try { await authFetch("/api/auth/logout", { method: "POST" }); } catch {} }  // revoke this token now
   clearTokens(); newConversation();
   if (authCfg.oidc && idToken) {  // end the provider's session too, then come back here
     const q = new URLSearchParams({ client_id: authCfg.oidc.client_id, post_logout_redirect_uri: pageUrl(), id_token_hint: idToken });

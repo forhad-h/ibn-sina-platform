@@ -21,7 +21,7 @@ def pg():
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
                      "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
                      "entity_feed_records, entity_overrides, entities, position_events, anomaly_feedback, "
-                     "workflow_events, workflow_runs, audit_log CASCADE")
+                     "workflow_events, workflow_runs, audit_log, revoked_tokens CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -244,3 +244,24 @@ def test_conversation_owners_in_postgres(pg):
     assert pg.store.list_conversations(ANONYMOUS_USER) == []
     run = pg.workflows.runs.create("coa", "q", {"owner": ana, "clearance": "SECRET"})
     assert pg.workflows.runs.list()[0]["owner"] == ana and run["state"]["owner"] == ana
+
+
+def test_revocations_in_postgres(pg):
+    from datetime import UTC, datetime, timedelta
+
+    from ibn_sina.security.revocation import PgRevocationStore, RevocationList
+
+    rl = RevocationList(PgRevocationStore(pg.store.pool), cache_seconds=0)
+    rl.add("user:ana", "admin", reason="left")
+    rl.add("jti:abc", "admin", expires_at=datetime.now(UTC) + timedelta(minutes=5))
+    rl.add("jti:gone", "admin", expires_at=datetime.now(UTC) - timedelta(minutes=5))
+    rl.add("sha256:" + "a" * 64, "admin")
+    keys = [r.key for r in rl.list()]
+    assert "jti:gone" not in keys and {"user:ana", "jti:abc", "sha256:" + "a" * 64} <= set(keys)
+    before = datetime.now(UTC) - timedelta(hours=1)
+    assert rl.revoked(token_id=None, users=("ana",), issued_at=before).reason == "left"
+    assert rl.revoked(token_id=None, users=("ana",), issued_at=datetime.now(UTC) + timedelta(seconds=5)) is None
+    assert rl.revoked(token_id="jti:abc", users=(), issued_at=None) is not None
+    assert rl.remove("user:ana") and not rl.remove("user:ana")
+    rl.add("user:ana", "admin", reason="again")  # re-revoking updates the entry
+    assert rl.revoked(token_id=None, users=("ana",), issued_at=before).reason == "again"

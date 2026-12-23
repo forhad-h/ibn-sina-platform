@@ -12,6 +12,7 @@ import contextvars
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from ibn_sina.briefing import classification as cls
 
@@ -23,6 +24,12 @@ class Principal:
     clearance: str | None = None  # None: may see every classification (no auth configured, or the system)
     method: str = "none"  # none | token | oidc | system
     permissions: frozenset[str] = field(default_factory=frozenset)
+    # The token behind this principal, for revocation: "jti:<id>" or "sha256:<hex>", when it was issued and when
+    # it expires (OIDC), and the subject claim. None for no-auth and the system.
+    token_id: str | None = None
+    issued_at: datetime | None = None
+    expires_at: datetime | None = None
+    subject: str | None = None
 
     def can(self, permission: str) -> bool:
         if "*" in self.permissions or permission in self.permissions:
@@ -36,6 +43,7 @@ class Principal:
 
     def to_dict(self) -> dict:
         return {"user": self.user, "roles": list(self.roles), "clearance": self.clearance, "method": self.method}
+        # token_id is never shown: for API tokens it is derived from the secret
 
 
 UNRESTRICTED = Principal("anonymous", ("admin",), None, "none", frozenset({"*"}))

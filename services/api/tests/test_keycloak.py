@@ -107,3 +107,13 @@ def test_bad_logins_and_tampered_tokens_are_refused(client):
     assert client.get("/api/documents", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
     # The id token is for the web client, not the API audience.
     assert client.get("/api/documents", headers={"Authorization": f"Bearer {ana['id_token']}"}).status_code == 401
+
+
+def test_signing_out_revokes_the_keycloak_token(client):
+    ana = sign_in("ana", "ana-dev-password")
+    h = {"Authorization": f"Bearer {ana['access_token']}"}
+    assert client.get("/api/documents", headers=h).status_code == 200
+    assert client.post("/api/auth/logout", headers=h).json() == {"revoked": True}  # Keycloak tokens carry a jti
+    assert client.get("/api/documents", headers=h).status_code == 401
+    other = sign_in("ana", "ana-dev-password")  # a new sign-in still works
+    assert client.get("/api/documents", headers={"Authorization": f"Bearer {other['access_token']}"}).status_code == 200
