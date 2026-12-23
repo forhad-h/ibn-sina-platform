@@ -1,0 +1,16 @@
+# TLS in front of the API. Caddy gets a certificate for the hostname automatically (ACME). On an internal or
+# air-gapped network, add `tls /certs/cert.pem /certs/key.pem` inside the site block and mount the files.
+{$IBN_SINA_HOSTNAME} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+	# Server-sent events (the assistant and analyses stream their steps): no buffering.
+	reverse_proxy api:8000 {
+		flush_interval -1
+	}
+}

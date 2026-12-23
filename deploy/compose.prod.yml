@@ -1,0 +1,62 @@
+# Production overlay for docker-compose.yml: one host, TLS in front, your Keycloak, real secrets.
+#   cp deploy/prod.env.example deploy/prod.env   # fill it in (never commit it)
+#   docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file deploy/prod.env up -d
+# The API refuses to start while a setting is still a development default (IBN_SINA_ENVIRONMENT=production);
+# `docker compose ... run --rm api ibn-sina check-config` lists what is left. See docs/deploy.md.
+services:
+  db:
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-ibnsina}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+    ports: !reset []  # the database is reachable only from the api container
+    restart: unless-stopped
+
+  api:
+    environment:
+      IBN_SINA_ENVIRONMENT: production
+      IBN_SINA_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ibnsina}
+      IBN_SINA_AUTH: oidc
+      IBN_SINA_OIDC_ISSUER: ${IBN_SINA_OIDC_ISSUER:?set IBN_SINA_OIDC_ISSUER}
+      IBN_SINA_OIDC_AUDIENCE: ${IBN_SINA_OIDC_AUDIENCE:-ibn-sina-api}
+      IBN_SINA_OIDC_CLIENT_ID: ${IBN_SINA_OIDC_CLIENT_ID:-ibn-sina-web}
+      IBN_SINA_BRIEFING_SIGNING_KEY: /run/secrets/briefing_signing_key
+      IBN_SINA_BRIEFING_SIGNING_PASSWORD: ${IBN_SINA_BRIEFING_SIGNING_PASSWORD:-}
+      IBN_SINA_SCHEDULER_ENABLED: "true"  # one API container runs the briefing schedules
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=production
+    secrets:
+      - briefing_signing_key
+    ports: !reset []  # only the proxy is exposed
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    deploy:
+      resources:
+        limits:
+          memory: 4g
+
+  proxy:
+    image: caddy:2
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      IBN_SINA_HOSTNAME: ${IBN_SINA_HOSTNAME:?set IBN_SINA_HOSTNAME}
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    restart: unless-stopped
+
+secrets:
+  briefing_signing_key:
+    file: ${IBN_SINA_SIGNING_KEY_FILE:?set IBN_SINA_SIGNING_KEY_FILE to your PKCS#12 file}
+
+volumes:
+  caddy-data:

@@ -525,6 +525,19 @@ def cmd_eval_workflows(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_check_config(args: argparse.Namespace) -> int:
+    from ibn_sina import readiness
+
+    settings = Settings()
+    findings = readiness.check(settings)
+    for f in findings:
+        print(f)
+    errors = sum(f.level == "error" for f in findings)
+    print(f"{errors} error(s), {len(findings) - errors} warning(s) for a production deployment"
+          + ("" if settings.environment == "production" else " (IBN_SINA_ENVIRONMENT is development)"))
+    return 1 if errors else 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     services = build_services(Settings())
     try:
@@ -741,6 +754,9 @@ def build_parser() -> argparse.ArgumentParser:
     for name in WORKFLOW_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_workflows)
+
+    p = sub.add_parser("check-config", help="list settings that are not fit for a production deployment")
+    p.set_defaults(func=cmd_check_config)
 
     p = sub.add_parser("audit", help="the hash-chained audit log: verify the chain, or list records")
     p.add_argument("action", choices=["verify", "tail"])

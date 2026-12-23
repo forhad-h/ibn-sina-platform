@@ -230,5 +230,37 @@ jobs:
             "MATCH (v:Vessel {name: 'Kestrel Dawn'})-[r:OWNED_BY]->(o:Organization) RETURN o.name, r.evidence_count" \
             | tee /tmp/neo4j.txt
           grep -q Varrow /tmp/neo4j.txt
+      - name: Production overlay (TLS proxy, read-only API, secrets, sign-in required)
+        run: |
+          docker compose down -v
+          mkdir -p /tmp/prod
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/prod/key.pem -out /tmp/prod/cert.pem \
+            -days 1 -subj "/CN=Ibn Sina CI signing"
+          openssl pkcs12 -export -inkey /tmp/prod/key.pem -in /tmp/prod/cert.pem -out /tmp/prod/signing.p12 \
+            -passout pass:ci-signing
+          chmod 644 /tmp/prod/signing.p12
+          cat > /tmp/prod/prod.env <<'ENV'
+          IBN_SINA_HOSTNAME=localhost
+          POSTGRES_USER=sina
+          POSTGRES_PASSWORD=ci-only-password
+          IBN_SINA_OIDC_ISSUER=https://sso.example.org/realms/intel
+          IBN_SINA_SIGNING_KEY_FILE=/tmp/prod/signing.p12
+          IBN_SINA_BRIEFING_SIGNING_PASSWORD=ci-signing
+          ENV
+          sed -i 's/^ *//' /tmp/prod/prod.env
+          compose="docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file /tmp/prod/prod.env"
+          $compose config -q
+          $compose run --rm api ibn-sina check-config
+          $compose up -d --wait
+          curl -fsSk https://localhost/api/health | tee /tmp/prod-health.json
+          grep -q '"environment":"production"' /tmp/prod-health.json
+          grep -q '"auth":"oidc"' /tmp/prod-health.json
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/documents)" = 401
+          curl -fsSk https://localhost/api/auth/config | grep -q '"client_id":"ibn-sina-web"'
+          curl -sk -D - -o /dev/null https://localhost/ | grep -qi 'strict-transport-security'
+          ! nc -z localhost 5432  # the database is not exposed
+          ! nc -z localhost 8000  # nor the API: only the proxy
+          $compose logs api | tail -20
+          $compose down -v
       - if: failure()
         run: docker compose logs
