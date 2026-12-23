@@ -748,7 +748,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [x] Observability: OpenTelemetry traces and metrics over OTLP to a Collector, on bayt-al-hikma's telemetry conventions, with GenAI token metrics and nothing classified in spans (docs/observability.md)
 - [ ] Load test (1K concurrent analyst conversations)
-- [ ] Documentation, ADRs, deploy guide
+- [x] Documentation, ADRs, deploy guide: docs/deploy.md (production overlay with TLS, read-only API and secrets, started in CI), docs/adr/, and a production readiness check (`ibn-sina check-config`)
 
 ---
 

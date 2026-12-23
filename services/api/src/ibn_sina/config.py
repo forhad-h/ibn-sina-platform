@@ -12,6 +12,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="IBN_SINA_", env_file=".env", extra="ignore")
 
+    # "production" refuses to start with settings that are only fine on a laptop (no sign-in, the memory store,
+    # the development signing key, ...): see readiness.py and `ibn-sina check-config`.
+    environment: Literal["development", "production"] = "development"
+
     # Storage: "postgres" (pgvector + full-text) or "memory" (tests, demos, eval).
     store: Literal["postgres", "memory"] = "postgres"
     database_url: str = "postgresql://ibnsina:ibnsina@localhost:5432/ibnsina"

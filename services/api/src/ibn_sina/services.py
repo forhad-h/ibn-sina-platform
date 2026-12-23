@@ -61,6 +61,13 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
                    workflow_roles: Any | None = None) -> Services:
     from ibn_sina.security import guards
 
+    if settings.environment == "production":
+        import logging
+
+        from ibn_sina import readiness
+
+        for w in readiness.enforce(settings):
+            logging.getLogger("ibn_sina").warning("%s", w)
     if settings.air_gap:
         problems = guards.check_settings(settings)
         if problems:
