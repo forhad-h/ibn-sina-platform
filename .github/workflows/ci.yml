@@ -102,6 +102,15 @@ jobs:
           ibn-sina eval-anomalies --tracks eval/holdout/tracks --dataset eval/datasets/holdout-anomalies.jsonl \
             --output holdout-anomaly-eval-report.json \
             --min-precision 0.85 --min-recall 0.85 --min-severity-accuracy 1.0 --min-evidence-validity 1.0
+      - name: "Course-of-action workflow eval gate (rule-based roles)"
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: |
+          ibn-sina eval-workflows --output workflow-eval-report.json \
+            --min-completion 1.0 --min-grounding 1.0 --min-coa-recall 0.9 --min-coa-restraint 1.0 \
+            --min-fact-recall 0.9 --min-critic-recall 1.0 --min-publish 1.0
       - name: Shared contracts still match the pinned bayt-al-hikma release
         working-directory: .
         run: python scripts/check_shared_spec.py
@@ -118,6 +127,7 @@ jobs:
             agent-rephrased-eval-report.json
             anomaly-eval-report.json
             holdout-anomaly-eval-report.json
+            workflow-eval-report.json
 
   docker:
     runs-on: ubuntu-latest
@@ -157,6 +167,16 @@ jobs:
           curl -fsS 'http://localhost:8000/api/anomalies?types=coordinated_dark' | tee /tmp/anomalies.json
           grep -q '"name":"Kestrel Dawn"' /tmp/anomalies.json
           docker compose exec -T api ibn-sina anomalies --type position_jump | grep -q 'Meridian Spirit'
+          rid=$(curl -fsS -X POST http://localhost:8000/api/workflows -H 'content-type: application/json' \
+            -d '{"question":"Analyse the Kestrel Dawn situation and recommend courses of action"}' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          curl -fsSN "http://localhost:8000/api/workflows/$rid/stream" | tee /tmp/wf-stream.txt | tail -3
+          grep -q '"status": "awaiting_review"' /tmp/wf-stream.txt
+          curl -fsS -X POST "http://localhost:8000/api/workflows/$rid/review" -H 'content-type: application/json' \
+            -d '{"decisions":{"COA-1":"approve"},"reviewer":"ci"}' | tee /tmp/wf-final.json
+          bid=$(python3 -c 'import json; print(json.load(open("/tmp/wf-final.json"))["state"]["briefing_id"])')
+          curl -fsS -o /tmp/coa.pdf "http://localhost:8000/api/briefings/$bid/file"
+          head -c 5 /tmp/coa.pdf | grep -q '%PDF'
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher

@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # offline planner otherwise; the planner needs no model and is what CI evaluates.
     agent_runner: Literal["auto", "planner", "anthropic"] = "auto"
     agent_max_steps: int = Field(default=8, ge=1, le=20)  # model turns before the loop gives up
+    # Multi-agent workflows (Phase 6): "auto" uses Claude for the roles when llm_provider is anthropic, otherwise
+    # rules and templates (no model).
+    workflow_roles: Literal["auto", "rules", "anthropic"] = "auto"
 
 
 @lru_cache

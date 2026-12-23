@@ -4,7 +4,7 @@ PY := $(VENV)/bin/python
 API := services/api
 
 .PHONY: help up down logs demo reindex dev install lint test test-pg eval eval-briefings eval-entities \
-	eval-entities-holdout eval-agent eval-anomalies tracks anomalies brief entities-rebuild graph-export sync-shared-spec
+	eval-entities-holdout eval-agent eval-anomalies eval-workflows tracks anomalies brief entities-rebuild graph-export sync-shared-spec
 
 help:
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -64,6 +64,9 @@ eval-agent: ## Score the research assistant on eval/datasets/msma-agent.jsonl (a
 eval-anomalies: ## Backtest the anomaly detectors on the sample tracks and the held-out tracks
 	$(VENV)/bin/ibn-sina eval-anomalies --output eval/anomaly-report.json
 	$(VENV)/bin/ibn-sina eval-anomalies --tracks eval/holdout/tracks --dataset eval/datasets/holdout-anomalies.jsonl
+
+eval-workflows: ## Score the course-of-action workflow on eval/datasets/msma-workflows.jsonl
+	$(VENV)/bin/ibn-sina eval-workflows --output eval/workflow-report.json
 
 anomalies: ## List anomalies detected in the running stack's position data
 	docker compose exec api ibn-sina anomalies

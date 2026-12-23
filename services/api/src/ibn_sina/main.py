@@ -13,6 +13,7 @@ from ibn_sina.api.agent import router as agent_router
 from ibn_sina.api.briefings import router as briefing_router
 from ibn_sina.api.entities import router as entity_router
 from ibn_sina.api.routes import router
+from ibn_sina.api.workflows import router as workflow_router
 from ibn_sina.briefing.scheduler import BriefingScheduler
 from ibn_sina.config import Settings, get_settings
 from ibn_sina.services import Services, build_services
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     app.include_router(briefing_router)
     app.include_router(entity_router)
     app.include_router(agent_router)
+    app.include_router(workflow_router)
 
     index_html = resources.files("ibn_sina.web").joinpath("index.html").read_text()
 

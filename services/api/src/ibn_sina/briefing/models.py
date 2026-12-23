@@ -118,6 +118,7 @@ class Briefing:
     figures: list[Figure] = field(default_factory=list)
     verification: Verification = field(default_factory=Verification)
     deferred: list[str] = field(default_factory=list)  # parts of the template that need upstream data
+    reviewed_by: str | None = None  # set when an analyst approved the content (Phase 6 workflows)
 
     @property
     def gaps(self) -> list[Section]:

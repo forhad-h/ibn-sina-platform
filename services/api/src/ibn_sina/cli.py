@@ -456,6 +456,75 @@ def cmd_eval_anomalies(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_analyze(args: argparse.Namespace) -> int:
+    services = build_services(Settings())
+    try:
+        wf = services.workflows
+        if args.run:
+            run = wf.get(args.run)
+        elif not args.question.strip():
+            raise SystemExit("give a question, or --run RUN_ID to review an existing run")
+        else:
+            run = wf.start(args.question, background=False)
+            for e in wf.events(run["id"]):
+                print(f"[{e['role']}] {e['message']}", file=sys.stderr)
+        state = run["state"]
+        if args.json and not (args.approve or args.approve_all or args.reject):
+            print(json.dumps(run, indent=2, default=str))
+            return 0 if run["status"] != "failed" else 1
+        if run["status"] == "failed":
+            print(f"failed: {state.get('error')}", file=sys.stderr)
+            return 1
+        print(f"\nRun {run['id']}: {run['status']}")
+        for c in state.get("coas", []):
+            print(f"\n{c['id']} {c['title']} (confidence: {c.get('confidence')})\n  {c['summary']}")
+            for a in c["actions"]:
+                print(f"  - {a}")
+            for cv in c.get("caveats", []):
+                print(f"  caveat: {cv}")
+        if run["status"] != "awaiting_review" or not (args.approve or args.approve_all or args.reject):
+            if run["status"] == "awaiting_review":
+                print(f"\nReview with: ibn-sina analyze --run {run['id']} --approve COA-1 [--approve ...]")
+            return 0
+        if args.reject:
+            done = wf.review(run["id"], {}, note=args.note or "", action="reject", reviewer=args.reviewer)
+        else:
+            ids = [c["id"] for c in state["coas"]] if args.approve_all else args.approve
+            done = wf.review(run["id"], {i: "approve" for i in ids}, note=args.note or "", reviewer=args.reviewer)
+        print(f"\n{done['status']}" + (f": briefing {done['state']['briefing_id']}" if done["state"].get(
+            "briefing_id") else ""))
+        return 0
+    finally:
+        services.close()
+
+
+def cmd_eval_workflows(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.workflows import WORKFLOW_METRICS, load_workflow_dataset, run_workflow_eval
+
+    settings = Settings().model_copy(update={"store": "memory"})
+    services = build_services(settings, pdf=False)
+    try:
+        ingest_paths(services, [args.corpus], quiet=True)
+        if args.tracks:
+            _load_tracks(services.positions, args.tracks)
+        report = run_workflow_eval(services.workflows, load_workflow_dataset(args.dataset), Path(args.dataset).stem)
+    finally:
+        services.close()
+    for p in report.problems:
+        print(f"  {p}")
+    print(f"\n{report.suite}: {report.total} situations")
+    for name in WORKFLOW_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in WORKFLOW_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ibn-sina", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -581,6 +650,28 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ANOMALY_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_anomalies)
+
+    p = sub.add_parser("analyze", help="multi-agent course-of-action analysis with an analyst review step")
+    p.add_argument("question", nargs="?", default="")
+    p.add_argument("--run", help="review an existing run instead of starting one")
+    p.add_argument("--approve", action="append", default=[], metavar="COA-ID")
+    p.add_argument("--approve-all", action="store_true")
+    p.add_argument("--reject", action="store_true", help="reject the whole analysis")
+    p.add_argument("--note", help="the analyst's note, printed in the briefing")
+    p.add_argument("--reviewer", default="analyst")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser("eval-workflows", help="score the course-of-action workflow on a set of situations")
+    p.add_argument("--dataset", default="eval/datasets/msma-workflows.jsonl")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--tracks", default="samples/tracks")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.workflows import WORKFLOW_METRICS
+
+    for name in WORKFLOW_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_workflows)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)

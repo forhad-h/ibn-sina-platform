@@ -5,7 +5,7 @@
 **LLM-native reasoning over the full intelligence data lake.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Status: Phases 1 to 5](https://img.shields.io/badge/Status-Phases%201%E2%80%935%20(RAG%2C%20research%20assistant%2C%20entity%20graph%2C%20briefings%2C%20anomalies)-blueviolet)](#repository-status)
+[![Status: Phases 1 to 6](https://img.shields.io/badge/Status-Phases%201%E2%80%936%20(RAG%2C%20research%20assistant%2C%20entity%20graph%2C%20briefings%2C%20anomalies%2C%20COA%20workflow)-blueviolet)](#repository-status)
 [![CI](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/forhad-h/ibn-sina-platform/actions/workflows/ci.yml)
 [![Stack: Claude · LangGraph · Qdrant · Neo4j](https://img.shields.io/badge/Stack-Claude%20%C2%B7%20LangGraph%20%C2%B7%20Qdrant%20%C2%B7%20Neo4j-0078D4)](#-technology-stack)
 [![Defense + Commercial](https://img.shields.io/badge/Domain-Defense%20%2B%20Commercial-success)](#-use-cases)
@@ -21,8 +21,9 @@
 ## Repository Status
 
 **Phase 1 (document ingestion + RAG with citations), Phase 2 (a tool-using research assistant), Phase 3
-(entity resolution and the entity graph), Phase 4 (automated briefings) and a first slice of Phase 5 (anomaly
-detection over position tracks) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
+(entity resolution and the entity graph), Phase 4 (automated briefings), a first slice of Phase 5 (anomaly
+detection over position tracks) and Phase 6 (a multi-agent course-of-action workflow with an analyst review
+step) are built and run locally.** Upload PDF, Markdown, HTML or text files, ask questions in a chat UI, and get answers whose
 `[n]` markers link to the exact passages (and PDF pages) that support them. Ask for a briefing ("Brief me
 on X for the next 30 days", or on a schedule) and get a multi-section PDF in which every statement cites
 its source, with classification banners, a watermark and a tamper-evident signature. Look up a ship, person,
@@ -31,8 +32,10 @@ with its owner, master, flag, watchlist status, timeline and graph, each fact li
 states it. Ask "Which vessels went dark on 1 March 2026?" in research mode and the assistant searches
 position reports, the entity graph and the documents, streams its steps, and checks every number in its
 answer against the sources it cites. Anomaly detection flags dark periods, spoofed positions, ships going
-dark together and meetings at sea, each explained and tied to the position reports behind it. Learned
-anomaly models, Phases 6–7, live queries against the sister platforms' stores, the maps
+dark together and meetings at sea, each explained and tied to the position reports behind it. Ask for a
+course-of-action analysis and a Planner, Researcher, Analyst, Critic and Editor work it through, then wait for
+an analyst to approve, edit or reject each option before a signed briefing is published. Learned anomaly
+models, Phase 7, live queries against the sister platforms' stores, the maps
 and telemetry charts in Phase 4, and the sanctions feeds in Phase 3 depend on the upstream data lake.
 Upstream platforms can already push positions in the shared format.
 
@@ -44,6 +47,7 @@ Upstream platforms can already push positions in the shared format.
 | `samples/tracks/` | Fictional AIS tracks (position events v1) that match the sample incident, for the research assistant |
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
 | `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
+| `docs/phase-6.md` | The course-of-action workflow: roles, the Critic's checks, the review checkpoint, evals and what is deferred |
 | `docs/phase-5.md` | Anomaly detectors, feedback, the backtest (with held-out tracks in `eval/holdout/tracks`) and what is deferred |
 | `docs/phase-3.md` | How entities are extracted, resolved and linked; the dossier, graph retrieval, evals and what is deferred |
 | `docs/phase-4.md` | How briefings are generated, checked, rendered, signed and scheduled; what is deferred |
@@ -87,6 +91,7 @@ make eval-briefings   # score briefings on eval/datasets/msma-briefings.jsonl
 make eval-entities    # score entity extraction, resolution and relations (and eval-entities-holdout)
 make eval-agent       # score the research assistant on eval/datasets/msma-agent*.jsonl
 make eval-anomalies   # backtest the anomaly detectors on labelled sample and held-out tracks
+make eval-workflows   # score the course-of-action workflow on eval/datasets/msma-workflows.jsonl
 ```
 
 **Research assistant:** tick *Research* beside the Ask button, or run
@@ -97,6 +102,10 @@ offline planner; with `IBN_SINA_LLM_PROVIDER=anthropic` Claude chooses the tools
 **Anomalies:** `docker compose exec api ibn-sina anomalies` (or `GET /api/anomalies`) lists dark periods,
 position jumps, coordinated dark periods and meetings at sea in the position data; analysts mark them with
 `POST /api/anomalies/{id}/feedback`. See [docs/phase-5.md](docs/phase-5.md).
+
+**Course-of-action analysis:** open the *Analysis* tab, or run
+`docker compose exec api ibn-sina analyze "Analyse the Kestrel Dawn situation and recommend courses of action"`
+and then `ibn-sina analyze --run <id> --approve COA-1`. See [docs/phase-6.md](docs/phase-6.md).
 
 **Entities:** open the *Entities* tab, or run `docker compose exec api ibn-sina entities show "Kestrel Dawn"`.
 Entities are extracted when documents are uploaded (`ibn-sina entities rebuild` re-extracts everything, for
@@ -126,6 +135,9 @@ server-sent events. Positions: `POST /api/positions` (JSON or JSON Lines of posi
 `GET /api/positions?entity=|external_id=&since=&until=&bbox=`, `GET /api/positions/stats`.
 Anomalies: `GET /api/anomalies?since=&until=&types=&bbox=&min_severity=&asset=`,
 `POST /api/anomalies/{id}/feedback` (`{"verdict": "true" | "false", "note"}`).
+Workflows: `POST /api/workflows` (`{"question"}`, runs in the background), `GET /api/workflows/{id}/stream`
+(server-sent events), `GET /api/workflows/{id}`, `POST /api/workflows/{id}/review`
+(`{"decisions": {"COA-1": "approve"}, "edits", "note", "reviewer", "action": "finalize" | "reject"}`).
 
 ---
 
@@ -701,12 +713,12 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 6 — Multi-Agent Workflows (Weeks 9-11)
 **Goal**: Coordinated team of AI agents tackles complex analysis
 
-- [ ] LangGraph state machine for multi-step research
-- [ ] Agent roles: Researcher, Analyst, Critic, Editor, Brief Writer
-- [ ] Plan-and-execute pattern (agent plans, executes, reflects)
-- [ ] Tool sharing and result passing
-- [ ] Human-in-the-loop checkpoints
-- [ ] Streaming progress UI (show what each agent is doing)
+- [x] State machine for multi-step research (persisted run state and event log; LangGraph deferred until plans branch)
+- [x] Agent roles: Planner, Researcher, Analyst, Critic, Editor, Brief Writer (rules by default, Claude when configured)
+- [x] Plan-and-execute pattern (plan, research, reflect with follow-up questions, then assess)
+- [x] Tool sharing and result passing (every role works from one numbered source list; the Critic checks every citation)
+- [x] Human-in-the-loop checkpoints (approve, edit or reject each option before anything is published)
+- [x] Streaming progress UI (the Analysis tab shows each role's steps live)
 
 **Deliverable**: "Analyze this situation and recommend a COA" → 4 agents collaborate → analyst reviews, edits, finalizes.
 

@@ -20,7 +20,8 @@ def pg():
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
                      "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
-                     "entity_feed_records, entity_overrides, entities, position_events, anomaly_feedback CASCADE")
+                     "entity_feed_records, entity_overrides, entities, position_events, anomaly_feedback, "
+                     "workflow_events, workflow_runs CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -182,3 +183,19 @@ def test_positions_and_agent_in_postgres(pg):
     assert "2026-03-01 22:40 UTC" in result.text and result.verification["verified"]
     stored = pg.store.get_messages(result.conversation_id)[-1]
     assert stored.tool_calls[0]["name"] == "track_positions" and stored.citations
+
+
+def test_workflow_store_in_postgres(pg):
+    from ibn_sina.workflows.store import WorkflowNotFound
+
+    runs = pg.workflows.runs
+    run = runs.create("coa", "What now?", {"step": "plan"})
+    assert runs.get(run["id"])["status"] == "running"
+    assert [runs.add_event(run["id"], {"role": "Planner", "message": m}) for m in ("a", "b", "c")] == [1, 2, 3]
+    assert [e["message"] for e in runs.events(run["id"], after=1)] == ["b", "c"]
+    runs.save(run["id"], "awaiting_review", {"step": "review", "coas": []})
+    assert runs.get(run["id"])["state"]["step"] == "review" and runs.list()[0]["status"] == "awaiting_review"
+    with pytest.raises(WorkflowNotFound):
+        runs.get("00000000-0000-0000-0000-000000000000")
+    with pytest.raises(WorkflowNotFound):
+        runs.get("not-a-uuid")
