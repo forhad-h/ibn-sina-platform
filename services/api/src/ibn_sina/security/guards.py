@@ -133,6 +133,10 @@ def check_settings(settings) -> list[str]:
         problems.append("IBN_SINA_ENTITY_EXTRACTOR=anthropic calls the Anthropic API")
     if settings.agent_runner == "anthropic":
         problems.append("IBN_SINA_AGENT_RUNNER=anthropic calls the Anthropic API")
+    if settings.safety_model == "claude":
+        problems.append("IBN_SINA_SAFETY_MODEL=claude calls the Anthropic API (use llama_guard on your own server)")
+    if settings.safety_model == "llama_guard" and not _private_url(settings.safety_url):
+        problems.append(f"IBN_SINA_SAFETY_URL={settings.safety_url} is not a private address")
     if settings.workflow_roles == "anthropic":
         problems.append("IBN_SINA_WORKFLOW_ROLES=anthropic calls the Anthropic API")
     if settings.entity_linker == "wikidata":

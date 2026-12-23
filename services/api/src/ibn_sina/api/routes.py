@@ -53,6 +53,7 @@ def health(request: Request) -> dict:
         "air_gap": s.settings.air_gap,
         "pii_redaction": s.settings.pii_redaction,
         "injection_guard": s.settings.injection_guard,
+        "safety": s.safety.classifier.name if s.safety and s.safety.enabled else "off",
         "telemetry": (lambda t: t.settings.exporter if t else "none")(telemetry.running()),
     }
 

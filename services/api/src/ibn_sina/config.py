@@ -111,6 +111,16 @@ class Settings(BaseSettings):
     # public addresses; pii_redaction "external" redacts PII sent to external model providers, "all" also what
     # users see; injection_guard cuts instruction-like sentences out of retrieved passages.
     air_gap: bool = False
+    # Model-based safety check of requests and answers (security/safety.py): "llama_guard" (Llama Guard 3 behind
+    # an OpenAI-compatible server such as vLLM), "claude", or "off". safety_block lists the Llama Guard categories
+    # that block (default: S3,S4,S9,S10,S11,S12,S14); safety_fail decides what happens when the classifier can't answer.
+    safety_model: Literal["off", "llama_guard", "claude"] = "off"
+    safety_url: str = "http://localhost:8002/v1"
+    safety_llama_guard_model: str = "meta-llama/Llama-Guard-3-8B"
+    safety_api_key: str = ""
+    safety_block: str = ""
+    safety_fail: Literal["closed", "open"] = "closed"
+    safety_check_outputs: bool = True
     pii_redaction: Literal["off", "external", "all"] = "off"
     injection_guard: bool = True
 

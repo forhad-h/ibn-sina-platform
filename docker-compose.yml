@@ -91,6 +91,28 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Optional model-based safety check: docker compose --profile llama-guard up, then set in .env
+  #   IBN_SINA_SAFETY_MODEL=llama_guard
+  #   IBN_SINA_SAFETY_URL=http://llama-guard:8000/v1
+  # Llama Guard 3 8B fits on one 24 GB GPU. See docs/phase-7.md (Model-based safety check).
+  llama-guard:
+    image: vllm/vllm-openai:latest
+    profiles: ["llama-guard"]
+    command: ["--model", "meta-llama/Llama-Guard-3-8B", "--max-model-len", "8192"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+    ipc: host
+    volumes:
+      - ./models/hf:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
   # Optional local LLM: docker compose --profile ollama up, then set IBN_SINA_LLM_PROVIDER=ollama.
   ollama:
     image: ollama/ollama:latest

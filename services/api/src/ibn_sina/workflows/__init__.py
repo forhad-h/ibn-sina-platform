@@ -70,6 +70,13 @@ class WorkflowService:
         question = question.strip()
         if not question:
             raise ValueError("question is empty")
+        if getattr(self, "safety", None) is not None and self.safety.enabled:
+            from ibn_sina.security.safety import REFUSAL
+
+            verdict = self.safety.check_input(question)
+            if not verdict.safe:
+                self._record("safety.blocked", None, "blocked", {"stage": "input", **verdict.to_dict()})
+                raise ValueError(REFUSAL.format(why=verdict.why))
         p = current_principal()
         run = self.runs.create("coa", question, {"step": "plan", "roles": self.roles.name, "started_by": p.user,
                                                  "clearance": p.clearance, "owner": user_id(p)})

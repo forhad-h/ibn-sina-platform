@@ -736,7 +736,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 
 - [x] On-premises LLM support (vLLM serving Llama 3.3 70B, or any OpenAI-compatible server) for answers, the research assistant, workflow roles and briefings (docs/local-models.md; tested against a stand-in server, not a real model)
 - [x] Air-gap mode (no external API calls: settings that call out are refused, connections to public addresses are blocked)
-- [ ] Llama Guard / ShieldGemma input-output filtering (a rule-based prompt-injection screen of retrieved text is in; a model-based filter is not)
+- [x] Llama Guard input-output filtering: requests and answers checked by Llama Guard 3 on your own server (or Claude), configurable blocked categories, fail closed by default, on top of the rule-based injection screen (docs/phase-7.md; tested with stand-in classifiers)
 - [x] PII redaction on text sent to external models, and optionally on answers (pattern-based: e-mail, phone, card, IBAN; Presidio can replace it)
 - [x] Hash-chained audit log for every AI action (append-only in Postgres, verifiable; format proposed for the shared package)
 - [x] Policy enforcement (roles to permissions for every route and every assistant tool; OPA or Cerbos can replace the in-process table)
