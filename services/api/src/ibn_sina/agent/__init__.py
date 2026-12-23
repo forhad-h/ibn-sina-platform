@@ -61,6 +61,7 @@ class ResearchAgent:
         self.store, self.retriever, self.entities, self.positions = store, retriever, entities, positions
         self.runner, self.top_k, self.history_turns = runner, top_k, history_turns
         self.anomalies = anomalies
+        self.audit = None
 
     def run(self, question: str, conversation_id: str | None = None, persist: bool = True,
             emit: Emit | None = None) -> AgentResult:
@@ -72,7 +73,9 @@ class ResearchAgent:
         history: list[dict[str, Any]] = []
         if persist:
             if conversation_id is None:
-                conversation_id = self.store.create_conversation(title=question[:120])
+                from ibn_sina.security import user_id
+
+                conversation_id = self.store.create_conversation(title=question[:120], user_id=user_id())
             elif not self.store.conversation_exists(conversation_id):
                 raise ConversationNotFound(conversation_id)
             turns = [m for m in self.store.get_messages(conversation_id) if m.role in ("user", "assistant")]
@@ -91,6 +94,14 @@ class ResearchAgent:
         latency_ms = int((time.perf_counter() - started) * 1000)
         result = AgentResult(text=text, sources=box.sources, steps=tool_log, verification=report,
                              model_id=model_id, latency_ms=latency_ms, conversation_id=conversation_id, cited=cited)
+        if self.audit is not None:
+            from ibn_sina.security.audit import digest
+
+            self.audit.record("ai.agent", conversation_id, "verified" if report["verified"] else "unverified", {
+                "question_sha256": digest(question), "answer_sha256": digest(text), "model": model_id,
+                "tools": [{"name": t["name"], "input": t["input"], "error": t.get("error")} for t in tool_log],
+                "cited": [{"n": src.n, "kind": src.kind, "chunk_id": src.chunk_id, "event_id": src.event_id}
+                          for src in box.sources if src.n in cited], "latency_ms": latency_ms})
         if persist and conversation_id:
             self.store.add_message(conversation_id, "user", question)
             result.message_id = self.store.add_message(

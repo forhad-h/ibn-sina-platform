@@ -14,6 +14,7 @@ import logging
 import re
 import threading
 from collections import Counter, defaultdict, deque
+from dataclasses import replace
 from typing import Any
 
 from ibn_sina.briefing import classification as cls
@@ -36,6 +37,7 @@ from ibn_sina.entities.store import GraphStore
 from ibn_sina.llm import LLM
 from ibn_sina.models import ScoredChunk, new_id
 from ibn_sina.rag.citations import resolve as resolve_citations
+from ibn_sina.security import current as current_principal
 from ibn_sina.store.base import Store
 
 log = logging.getLogger(__name__)
@@ -217,11 +219,53 @@ class EntityService:
             self.resolve()
         return gone
 
+    # Clearance (Phase 7) ----------------------------------------------------------------------------------------
+    # A principal without clearance for a document sees nothing that came only from it: not its sentences, not
+    # the facts and relations it alone states, not the names it alone gives, and not entities it alone names.
+    def _hidden(self) -> set[str]:
+        p = current_principal()
+        if p.clearance is None:
+            return set()
+        return {d.id for d in self.store.list_documents() if not p.sees(d.classification)}
+
+    @staticmethod
+    def _mention_visible(m: Mention, hidden: set[str]) -> bool:
+        return not m.document_id or m.document_id not in hidden
+
+    def _visible(self, ent: Entity, hidden: set[str]) -> Entity | None:
+        """The entity as this principal may see it (names and identifiers from visible sources), or None."""
+        if not hidden:
+            return ent
+        seen = [m for m in self.graph.mentions_of(ent.id, 2000) if self._mention_visible(m, hidden)]
+        if not seen:
+            return None
+        names = {m.name for m in seen} | {m.text for m in seen}
+        ids = {(k, str(v)) for m in seen for k, v in m.identifiers.items()}
+        aliases = [a for a in ent.aliases if a in names]
+        identifiers = {k: [v for v in vals if (k, str(v)) in ids] for k, vals in ent.identifiers.items()}
+        canonical = ent.canonical_name if ent.canonical_name in names else (aliases[0] if aliases else
+                                                                            seen[0].name)
+        return replace(ent, canonical_name=canonical, aliases=[a for a in aliases if a != canonical],
+                       identifiers={k: v for k, v in identifiers.items() if v}, mention_count=len(seen),
+                       document_count=len({m.document_id for m in seen if m.document_id}))
+
+    def _edge_visible(self, e: Edge, hidden: set[str]) -> bool:
+        if not hidden:
+            return True
+        return any(not ev_doc or ev_doc not in hidden for ev_doc in
+                   (getattr(s if s.chunk_id == ev.chunk_id else o, "document_id", None)
+                    for ev, s, o in self.graph.evidence(e.source_id, e.target_id, e.relation_type, 50)))
+
     # Reading --------------------------------------------------------------------------------------------------
     def _entity(self, entity_id: str) -> Entity:
         e = self.graph.get_entity(entity_id)
         if e is None:
             raise EntityNotFound(entity_id)
+        hidden = self._hidden()
+        if hidden:
+            e = self._visible(e, hidden)
+            if e is None:
+                raise EntityNotFound(entity_id)
         return e
 
     def get(self, entity_id: str) -> Entity:
@@ -236,6 +280,15 @@ class EntityService:
                offset: int = 0) -> tuple[list[Entity], int]:
         """Entities by name, alias or identifier. A name written with a title or prefix ("MV Kestrel Dawn",
         "Ms Talvik", "Varrow Shipping Limited") finds its entity first."""
+        hidden = self._hidden()
+        if hidden:
+            # Filter after fetching generously; totals then count only what this principal can see.
+            raw, _ = self.graph.list_entities(entity_type, query, 1_000_000, 0)
+            visible = [v for v in (self._visible(e, hidden) for e in raw) if v is not None]
+            exact = self.lookup(query, entity_type) if query else None
+            if exact is not None:
+                visible = [exact, *[e for e in visible if e.id != exact.id]]
+            return visible[offset:offset + limit], len(visible)
         items, total = self.graph.list_entities(entity_type, query, limit, offset)
         if not query or offset:
             return items, total
@@ -252,7 +305,16 @@ class EntityService:
         hits = {self._keys[k] for k in (name_key(name, t) for t in types) if k in self._keys}
         if len(hits) != 1:
             return None
-        return self.graph.get_entity(hits.pop())
+        ent = self.graph.get_entity(hits.pop())
+        hidden = self._hidden()
+        if ent is not None and hidden:
+            ent = self._visible(ent, hidden)
+            # The name itself must come from a visible source, or looking it up would confirm a hidden alias.
+            if ent is not None and name_key(name, ent.entity_type) not in {
+                    name_key(n, ent.entity_type) for n in [ent.canonical_name, *ent.aliases]} | {
+                    name_key(v, ent.entity_type) for vals in ent.identifiers.values() for v in vals}:
+                return None
+        return ent
 
     def _name_index(self) -> dict[str, list[tuple[str, str]]]:
         with self._cache_lock:
@@ -291,7 +353,18 @@ class EntityService:
                 found.setdefault(ids.pop(), phrase)
                 covered |= set(range(i, i + n))
         ents = self.graph.get_entities(list(found))
-        return [(ents[i], p) for i, p in found.items() if i in ents]
+        hidden = self._hidden()
+        out = []
+        for i, p in found.items():
+            e = ents.get(i)
+            if e is not None and hidden:
+                e = self._visible(e, hidden)
+                if e is not None and p not in {fold(n) for n in [e.canonical_name, *e.aliases]} | {
+                        fold(v) for vals in e.identifiers.values() for v in vals}:
+                    e = None
+            if e is not None:
+                out.append((e, p))
+        return out
 
     def document_total(self) -> int:
         if self._doc_count is None:
@@ -301,9 +374,10 @@ class EntityService:
     def subgraph(self, entity_id: str | None = None, depth: int = 1, limit: int = 60,
                  include_co_mentions: bool = True, min_evidence: int = 1) -> dict[str, Any]:
         """Nodes and edges around an entity (or the most connected part of the whole graph)."""
+        hidden = self._hidden()
         if entity_id is None:
             edges = [e for e in self.graph.edges(None, include_co_mentions, limit * 4)
-                     if e.evidence_count >= min_evidence]
+                     if e.evidence_count >= min_evidence and self._edge_visible(e, hidden)]
             degree: Counter[str] = Counter()
             for e in edges:
                 degree[e.source_id] += 1 + (e.relation_type != CO_MENTION)
@@ -318,7 +392,8 @@ class EntityService:
         for _ in range(max(1, min(depth, 3))):
             if not frontier:
                 break
-            found = self.graph.edges(sorted(frontier), include_co_mentions)
+            found = [e for e in self.graph.edges(sorted(frontier), include_co_mentions)
+                     if self._edge_visible(e, hidden)]
             nxt: set[str] = set()
             for e in found:
                 if e.evidence_count < min_evidence:
@@ -340,6 +415,9 @@ class EntityService:
 
     def _graph_payload(self, node_ids: set[str], edges: list[Edge], center: str | None) -> dict[str, Any]:
         ents = self.graph.get_entities(sorted(node_ids))
+        hidden = self._hidden()
+        if hidden:
+            ents = {k: v for k, v in ((k, self._visible(e, hidden)) for k, e in ents.items()) if v is not None}
         return {
             "center": center,
             "nodes": [{"id": e.id, "name": e.canonical_name, "type": e.entity_type, "mentions": e.mention_count,
@@ -352,6 +430,7 @@ class EntityService:
         """Shortest chain of relations from one entity to another (typed relations preferred)."""
         self._entity(source_id)
         self._entity(target_id)
+        hidden = self._hidden()
         for co in ([False, True] if include_co_mentions else [False]):
             prev: dict[str, tuple[str, Edge] | None] = {source_id: None}
             queue = deque([(source_id, 0)])
@@ -362,6 +441,8 @@ class EntityService:
                 if d >= max_hops:
                     continue
                 for e in self.graph.edges([node], co):
+                    if not self._edge_visible(e, hidden):
+                        continue
                     other = e.target_id if e.source_id == node else e.source_id
                     if other not in prev:
                         prev[other] = (node, e)
@@ -374,19 +455,22 @@ class EntityService:
                     steps.append(e)
                     node = parent
                 steps.reverse()
-                ents = self.graph.get_entities([source_id, target_id] + [x for s in steps
-                                                                         for x in (s.source_id, s.target_id)])
-                return [{**s.to_dict(), "source_name": ents[s.source_id].canonical_name,
-                         "target_name": ents[s.target_id].canonical_name,
-                         "evidence": [self._evidence_dict(ev, sm, om) for ev, sm, om in
-                                      self.graph.evidence(s.source_id, s.target_id, s.relation_type, 2)]}
+                names = {i: self._entity(i).canonical_name for i in
+                         {source_id, target_id, *(x for s in steps for x in (s.source_id, s.target_id))}}
+                return [{**s.to_dict(), "source_name": names[s.source_id], "target_name": names[s.target_id],
+                         "evidence": self.relation_evidence(s.source_id, s.target_id, s.relation_type, 2)}
                         for s in steps]
         return []
 
     def relation_evidence(self, entity_id: str, other_id: str, relation_type: str | None = None,
                           limit: int = 20) -> list[dict[str, Any]]:
-        return [self._evidence_dict(ev, s, o) for ev, s, o in
-                self.graph.evidence(entity_id, other_id, relation_type, limit)]
+        hidden = self._hidden()
+        out = []
+        for ev, s, o in self.graph.evidence(entity_id, other_id, relation_type, limit if not hidden else 200):
+            d = self._evidence_dict(ev, s, o)
+            if not hidden or d.get("document_id") not in hidden:
+                out.append(d)
+        return out[:limit]
 
     def _evidence_dict(self, ev, s: Mention, o: Mention) -> dict[str, Any]:
         cite = self._cite(s if s.chunk_id == ev.chunk_id else o, ev.sentence)
@@ -406,7 +490,9 @@ class EntityService:
 
     def dossier(self, entity_id: str, summary: bool = True) -> dict[str, Any]:
         ent = self._entity(entity_id)
-        mentions = self.graph.mentions_of(entity_id, 500)
+        hidden = self._hidden()
+        mentions = [m for m in self.graph.mentions_of(entity_id, 500 if not hidden else 5000)
+                    if self._mention_visible(m, hidden)][:500]
         docs: dict[str, dict[str, Any]] = {}
         for m in mentions:
             if m.document_id:
@@ -441,8 +527,10 @@ class EntityService:
                 del facts[(k, v)]
 
         # Relations, typed first, with up to three supporting statements each.
-        edges = self.graph.edges([entity_id], include_co_mentions=True)
+        edges = [e for e in self.graph.edges([entity_id], include_co_mentions=True) if self._edge_visible(e, hidden)]
         others = self.graph.get_entities(list({x for e in edges for x in (e.source_id, e.target_id)}))
+        if hidden:
+            others = {k: v for k, v in ((k, self._visible(o, hidden)) for k, o in others.items()) if v is not None}
         relations, co = [], []
         for e in edges:
             other_id = e.target_id if e.source_id == entity_id else e.source_id
@@ -458,7 +546,8 @@ class EntityService:
                 co.append(item)
             else:
                 item["evidence"] = self.relation_evidence(entity_id, other_id, e.relation_type, 3)
-                relations.append(item)
+                if item["evidence"] or not hidden:
+                    relations.append(item)
         co.sort(key=lambda r: -r["evidence_count"])
 
         # Timeline: dated statements that mention the entity.

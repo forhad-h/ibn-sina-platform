@@ -148,6 +148,10 @@ class Toolbox:
         fn = getattr(self, f"_t_{name}", None)
         if fn is None or name not in TOOL_NAMES:
             raise ToolError(f"unknown tool {name}")
+        from ibn_sina.security import current
+
+        if not current().can(f"tool:{name}"):
+            raise ToolError(f"your roles do not allow the {name} tool")
         return fn(**args)
 
     def describe(self, name: str, args: dict[str, Any]) -> str:

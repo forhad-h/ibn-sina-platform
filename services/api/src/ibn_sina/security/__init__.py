@@ -1,0 +1,86 @@
+"""Phase 7: who is asking (authentication), what they may do (policy), what they may see (clearance) and a
+tamper-evident record of what the AI did for them (the audit log).
+
+The current principal lives in a context variable for the request (and is carried into the background threads
+that streaming answers and workflows use), so the retriever, the entity service and the stores can filter by
+clearance without every function taking a user argument.
+"""
+
+from __future__ import annotations
+
+import contextvars
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+
+from ibn_sina.briefing import classification as cls
+
+
+@dataclass(frozen=True)
+class Principal:
+    user: str
+    roles: tuple[str, ...] = ()
+    clearance: str | None = None  # None: may see every classification (no auth configured, or the system)
+    method: str = "none"  # none | token | oidc | system
+    permissions: frozenset[str] = field(default_factory=frozenset)
+
+    def can(self, permission: str) -> bool:
+        if "*" in self.permissions or permission in self.permissions:
+            return True
+        prefix = permission.split(":", 1)[0]
+        return f"{prefix}:*" in self.permissions
+
+    def sees(self, label: str | None) -> bool:
+        """Whether this principal's clearance covers material marked ``label``."""
+        return self.clearance is None or cls.level(label).rank <= cls.level(self.clearance).rank
+
+    def to_dict(self) -> dict:
+        return {"user": self.user, "roles": list(self.roles), "clearance": self.clearance, "method": self.method}
+
+
+UNRESTRICTED = Principal("anonymous", ("admin",), None, "none", frozenset({"*"}))
+SYSTEM = Principal("system", ("system",), None, "system", frozenset({"*"}))
+_current: contextvars.ContextVar[Principal] = contextvars.ContextVar("ibn_sina_principal", default=UNRESTRICTED)
+
+
+def current() -> Principal:
+    return _current.get()
+
+
+@contextmanager
+def acting_as(principal: Principal) -> Iterator[Principal]:
+    token = _current.set(principal)
+    try:
+        yield principal
+    finally:
+        _current.reset(token)
+
+
+def set_current(principal: Principal) -> contextvars.Token:
+    return _current.set(principal)
+
+
+def user_id(principal: Principal | None = None) -> str:
+    """A stable UUID for the principal (conversations store their owner as a UUID)."""
+    import uuid
+
+    from ibn_sina.store.base import ANONYMOUS_USER
+
+    p = principal or current()
+    if p.method in ("none", "system"):
+        return ANONYMOUS_USER
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"ibn-sina:{p.method}:{p.user}"))
+
+
+def visible_document_ids(store, wanted: list[str] | None = None) -> list[str] | None:
+    """Documents the current principal may read, as a retrieval scope. None means "no restriction" (everything
+    is visible and no scope was asked for), so unrestricted searches keep their fast path."""
+    p = current()
+    if p.clearance is None:
+        return wanted
+    docs = store.list_documents()
+    hidden = {d.id for d in docs if not p.sees(d.classification)}
+    if not hidden:
+        return wanted
+    allowed = [d.id for d in docs if d.id not in hidden]
+    return [d for d in wanted if d not in hidden] if wanted is not None else allowed

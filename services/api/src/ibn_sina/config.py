@@ -78,6 +78,18 @@ class Settings(BaseSettings):
     # rules and templates (no model).
     workflow_roles: Literal["auto", "rules", "anthropic"] = "auto"
 
+    # Access control and audit (Phase 7). "none" keeps the open development mode; "token" checks static API tokens
+    # (configured by SHA-256); "oidc" checks bearer JWTs from an identity provider such as Keycloak.
+    auth: Literal["none", "token", "oidc"] = "none"
+    auth_default_clearance: str = "UNCLASSIFIED"  # for a principal whose token or claims give no clearance
+    api_tokens: str = ""  # JSON list: [{"user", "sha256", "roles": [...], "clearance"}]
+    api_tokens_file: str = ""
+    oidc_issuer: str = ""  # e.g. https://keycloak.example/realms/intel
+    oidc_audience: str = ""  # the client id tokens are issued for
+    oidc_jwks_url: str = ""  # default: <issuer>/protocol/openid-connect/certs (Keycloak)
+    oidc_clearance_claim: str = "clearance"
+    policy_file: str = ""  # JSON {"roles": {"analyst": ["agent", "tool:*", ...]}} replacing the default grants
+
 
 @lru_cache
 def get_settings() -> Settings:

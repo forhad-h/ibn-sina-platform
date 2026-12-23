@@ -11,6 +11,7 @@ document, so a run survives a restart between the review checkpoint and the anal
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import re
 import threading
@@ -21,6 +22,8 @@ from typing import Any
 
 from ibn_sina.briefing import classification as cls
 from ibn_sina.briefing.models import Briefing, BriefingRequest, Section, Source, Statement, Verification
+from ibn_sina.security import current as current_principal
+from ibn_sina.security.audit import digest
 from ibn_sina.workflows.roles import ClaudeRoles, OfflineRoles, deterministic_checks
 from ibn_sina.workflows.store import MemoryWorkflowStore, PgWorkflowStore, WorkflowNotFound, WorkflowStore
 
@@ -50,26 +53,40 @@ def build_roles(settings, entities):
 class WorkflowService:
     def __init__(self, runs: WorkflowStore, agent, roles, briefings, store) -> None:
         self.runs, self.agent, self.roles, self.briefings, self.store = runs, agent, roles, briefings, store
+        self.audit = None
+
+    def _record(self, action: str, run_id: str, outcome: str = "ok", details: dict | None = None) -> None:
+        if self.audit is not None:
+            self.audit.record(action, run_id, outcome, details)
 
     # Lifecycle --------------------------------------------------------------------------------------------
     def start(self, question: str, background: bool = True) -> dict[str, Any]:
         question = question.strip()
         if not question:
             raise ValueError("question is empty")
-        run = self.runs.create("coa", question, {"step": "plan", "roles": self.roles.name})
+        p = current_principal()
+        run = self.runs.create("coa", question, {"step": "plan", "roles": self.roles.name, "started_by": p.user,
+                                                 "clearance": p.clearance})
+        self._record("ai.workflow.start", run["id"], details={"question_sha256": digest(question)})
         if background:
-            threading.Thread(target=self._run_safely, args=(run["id"],), daemon=True).start()
+            ctx = contextvars.copy_context()  # the run researches with the starter's clearance and roles
+            threading.Thread(target=ctx.run, args=(self._run_safely, run["id"]), daemon=True).start()
         else:
             self._run_safely(run["id"])
         return self.runs.get(run["id"])
 
     def get(self, run_id: str) -> dict[str, Any]:
-        return self.runs.get(run_id)
+        run = self.runs.get(run_id)
+        if not current_principal().sees(run["state"].get("clearance") or "UNCLASSIFIED"):
+            raise WorkflowNotFound(run_id)  # researched with a higher clearance than the caller holds
+        return run
 
     def list(self, limit: int = 50) -> list[dict[str, Any]]:
-        return self.runs.list(limit)
+        p = current_principal()
+        return [r for r in self.runs.list(limit) if p.sees(r.get("clearance") or "UNCLASSIFIED")]
 
     def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
+        self.get(run_id)
         return self.runs.events(run_id, after)
 
     def _run_safely(self, run_id: str) -> None:
@@ -149,6 +166,10 @@ class WorkflowService:
         emit("Editor", "revise", changes or "Nothing needed changing.", "result")
         state["step"] = "review"
         self.runs.save(run_id, "awaiting_review", state)
+        self._record("ai.workflow.analysis", run_id, "awaiting_review", {
+            "roles": state.get("roles"), "research": len(state["findings"]),
+            "coas": [{"id": c["id"], "title": c["title"], "confidence": c["confidence"]} for c in state["coas"]],
+            "issues": {s: sum(1 for i in issues if i["severity"] == s) for s in ("blocking", "warning", "note")}})
         emit("System", "review", "Waiting for an analyst to approve, edit or reject the courses of action.",
              "checkpoint")
 
@@ -171,7 +192,7 @@ class WorkflowService:
     def review(self, run_id: str, decisions: dict[str, str], edits: dict[str, dict[str, Any]] | None = None,
                note: str = "", action: str = "finalize", reviewer: str = "analyst",
                classification: str | None = None) -> dict[str, Any]:
-        run = self.runs.get(run_id)
+        run = self.get(run_id)
         if run["status"] != "awaiting_review":
             raise WorkflowStateError(f"the run is {run['status']}, not awaiting review")
         state = dict(run["state"])
@@ -198,6 +219,8 @@ class WorkflowService:
         approved = [c for c in state["coas"] if c["decision"] == "approve"]
         emit("Analyst (human)", "review", f"{len(approved)} of {len(state['coas'])} courses of action approved"
              + (f": {note.strip()}" if note.strip() else "."), "result")
+        self._record("workflow.review", run_id, action, {"decisions": decisions, "reviewer": reviewer,
+                                                          "edited": sorted(k for k, v in edits.items() if v)})
         if action == "reject":
             state["step"] = "rejected"
             self.runs.save(run_id, "rejected", state)

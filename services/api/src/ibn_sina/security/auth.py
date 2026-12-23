@@ -1,0 +1,93 @@
+"""Authentication: no auth (development), static API tokens, or OpenID Connect bearer tokens (Keycloak).
+
+* ``none``  - every request acts as an unrestricted local user (the previous behaviour).
+* ``token`` - ``Authorization: Bearer <token>``; tokens are configured by their SHA-256 only, with a user, roles
+  and a clearance, in ``IBN_SINA_API_TOKENS`` (JSON) or a file.
+* ``oidc``  - a signed JWT from the identity provider, checked against its JWKS, issuer and audience. Roles come
+  from ``realm_access.roles`` (and this client's ``resource_access`` roles), the claim names Nizam and
+  Ibn al-Haytham use, so one Keycloak realm can serve all three; the clearance comes from a claim.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from pathlib import Path
+from typing import Any
+
+from ibn_sina.briefing import classification as cls
+from ibn_sina.security import UNRESTRICTED, Principal
+from ibn_sina.security.policy import Policy
+
+
+class AuthError(Exception):
+    pass
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Authenticator:
+    def __init__(self, settings, policy: Policy, jwks_client: Any | None = None) -> None:
+        self.mode = settings.auth
+        self.policy = policy
+        self.default_clearance = cls.normalize(settings.auth_default_clearance)
+        self.tokens: list[dict[str, Any]] = []
+        if self.mode == "token":
+            raw = settings.api_tokens or (Path(settings.api_tokens_file).read_text() if settings.api_tokens_file
+                                          else "[]")
+            self.tokens = json.loads(raw)
+            for t in self.tokens:
+                if not isinstance(t, dict) or len(str(t.get("sha256", ""))) != 64 or not t.get("user"):
+                    raise ValueError("each API token needs a user and the token's sha256")
+            if not self.tokens:
+                raise ValueError("IBN_SINA_AUTH=token needs at least one token in IBN_SINA_API_TOKENS")
+        self.oidc = None
+        if self.mode == "oidc":
+            if not (settings.oidc_issuer and settings.oidc_audience):
+                raise ValueError("IBN_SINA_AUTH=oidc needs IBN_SINA_OIDC_ISSUER and IBN_SINA_OIDC_AUDIENCE")
+            jwks_url = settings.oidc_jwks_url or settings.oidc_issuer.rstrip("/") + "/protocol/openid-connect/certs"
+            if jwks_client is None:
+                import jwt
+
+                jwks_client = jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
+            self.oidc = {"issuer": settings.oidc_issuer, "audience": settings.oidc_audience,
+                         "clearance_claim": settings.oidc_clearance_claim, "jwks": jwks_client}
+
+    def authenticate(self, authorization: str | None) -> Principal:
+        if self.mode == "none":
+            return UNRESTRICTED
+        if not authorization or not authorization.lower().startswith("bearer "):
+            raise AuthError("missing bearer token")
+        token = authorization[7:].strip()
+        return self._token(token) if self.mode == "token" else self._jwt(token)
+
+    def _principal(self, user: str, roles, clearance: str | None, method: str) -> Principal:
+        roles = tuple(sorted(set(roles)))
+        return Principal(user, roles, cls.normalize(clearance) if clearance else self.default_clearance, method,
+                         self.policy.permissions(roles))
+
+    def _token(self, token: str) -> Principal:
+        digest = token_hash(token)
+        for t in self.tokens:
+            if hmac.compare_digest(digest, str(t["sha256"]).lower()):
+                return self._principal(t["user"], t.get("roles", []), t.get("clearance"), "token")
+        raise AuthError("unknown token")
+
+    def _jwt(self, token: str) -> Principal:
+        import jwt
+
+        o = self.oidc
+        try:
+            key = o["jwks"].get_signing_key_from_jwt(token).key
+            claims = jwt.decode(token, key, algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"],
+                                audience=o["audience"], issuer=o["issuer"],
+                                options={"require": ["exp", "iss", "aud", "sub"]})
+        except Exception as exc:  # expired, wrong issuer or audience, bad signature, unknown key
+            raise AuthError(f"invalid token: {type(exc).__name__}") from exc
+        roles = list((claims.get("realm_access") or {}).get("roles", []))
+        roles += list(((claims.get("resource_access") or {}).get(o["audience"]) or {}).get("roles", []))
+        user = claims.get("preferred_username") or claims["sub"]
+        return self._principal(user, roles, claims.get(o["clearance_claim"]), "oidc")

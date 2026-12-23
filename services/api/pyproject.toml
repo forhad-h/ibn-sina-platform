@@ -24,6 +24,8 @@ dependencies = [
   # Phase 2: position events v1 (bayt-al-hikma) are validated against the shared JSON Schema.
   "jsonschema>=4.21",
   "rfc3339-validator>=0.1.4",
+  # Phase 7: OpenID Connect bearer tokens (Keycloak), verified against the provider's keys.
+  "pyjwt[crypto]>=2.8",
 ]
 
 [project.optional-dependencies]

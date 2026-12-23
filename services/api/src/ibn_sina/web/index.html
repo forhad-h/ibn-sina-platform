@@ -100,7 +100,13 @@
 </style>
 </head>
 <body>
-<header><h1>Ibn Sina</h1><span class="meta" id="meta">Document Q&amp;A with citations</span></header>
+<header><h1>Ibn Sina</h1><span class="meta" id="meta">Document Q&amp;A with citations</span>
+  <span style="margin-left:auto" class="meta" id="who"></span>
+  <form id="token-form" hidden style="display:none;padding:0;border:0;background:none;gap:6px">
+    <input type="password" id="token" placeholder="Access token" autocomplete="off" style="width:220px">
+    <button class="small" type="submit">Sign in</button></form>
+  <button class="small" id="signout" type="button" hidden>Sign out</button>
+</header>
 <main>
   <aside>
     <h2>Documents</h2>
@@ -218,8 +224,31 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+// Access tokens (Phase 7): kept in this browser's session storage and sent as a bearer token.
+const authHeaders = (h = {}) => { const t = sessionStorage.getItem("ibn-sina-token"); return t ? { ...h, Authorization: `Bearer ${t}` } : h; };
+const authFetch = (path, opts = {}) => fetch(path, { ...opts, headers: authHeaders(opts.headers || {}) });
+async function openProtected(path, download) {
+  const res = await authFetch(path);
+  if (!res.ok) { alert(`Could not open: ${res.status}`); return; }
+  const url = URL.createObjectURL(await res.blob());
+  const a = el("a", { href: url, target: "_blank", rel: "noopener" }); if (download) a.setAttribute("download", download);
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function refreshWho() {
+  const h = await (await fetch("/api/health")).json();
+  const signedIn = !!sessionStorage.getItem("ibn-sina-token");
+  $("#token-form").hidden = h.auth === "none" || signedIn; $("#token-form").style.display = $("#token-form").hidden ? "none" : "flex";
+  $("#signout").hidden = !signedIn;
+  if (h.auth === "none") { $("#who").textContent = ""; return; }
+  if (!signedIn) { $("#who").textContent = "Sign in to use Ibn Sina"; return; }
+  try { const me = await api("/api/whoami"); $("#who").textContent = `${me.user} · ${me.roles.join(", ") || "no roles"} · cleared ${me.clearance}`; }
+  catch (e) { $("#who").textContent = "Token rejected"; }
+}
+$("#token-form").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { loadDocs(); }); });
+$("#signout").addEventListener("click", () => { sessionStorage.removeItem("ibn-sina-token"); refreshWho(); });
+
 async function api(path, opts = {}) {
-  const res = await fetch(path, opts);
+  const res = await authFetch(path, opts);
   if (!res.ok) {
     let detail = res.statusText;
     try { const j = await res.json(); detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
@@ -324,7 +353,7 @@ async function research(question, pending) {
   const bubble = pending.querySelector(".bubble");
   const steps = el("ul", { class: "steps" });
   bubble.replaceChildren(steps, el("span", {}, "Planning…"));
-  const res = await fetch("/api/agent/stream", { method: "POST", headers: { "Content-Type": "application/json" },
+  const res = await authFetch("/api/agent/stream", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, conversation_id: conversationId }) });
   if (!res.ok) { let d = res.statusText; try { d = (await res.json()).detail; } catch {} throw new Error(d); }
   const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "", final = null;
@@ -473,7 +502,7 @@ function renderReview(run) {
       el("button", { class: "primary", type: "button", style: "padding:7px 16px", onclick: () => submitReview(run, "finalize") }, "Approve and publish"),
       el("button", { class: "small", type: "button", onclick: () => submitReview(run, "reject") }, "Reject analysis")));
   } else if (st.briefing_id) {
-    box.append(el("p", {}, "Published: ", el("a", { href: `/api/briefings/${st.briefing_id}/file`, target: "_blank" }, "open the signed briefing")));
+    box.append(el("p", {}, "Published: ", el("a", { href: "#", onclick: (e) => { e.preventDefault(); openProtected(`/api/briefings/${st.briefing_id}/file`); } }, "open the signed briefing")));
   }
 }
 async function submitReview(run, action) {
@@ -490,7 +519,7 @@ async function submitReview(run, action) {
 }
 async function follow(runId) {
   const lanes = $("#wf-lanes"); lanes.replaceChildren();
-  const res = await fetch(`/api/workflows/${runId}/stream`);
+  const res = await authFetch(`/api/workflows/${runId}/stream`);
   const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
   for (;;) {
     const { value, done } = await reader.read();
@@ -547,9 +576,9 @@ async function loadBriefings() {
       el("div", { class: "t" }, badge(b.classification), b.title),
       el("div", { class: "where" }, `${when} · ${b.statements} cited statements from ${b.sources} sources · ${b.generated_by_model}${b.signed ? " · signed" : ""}${gaps}`),
       el("div", { class: "row" },
-        el("a", { class: "small", href: `/api/briefings/${b.id}/html`, target: "_blank", rel: "noopener" }, "Open"),
-        el("a", { class: "small", href: `/api/briefings/${b.id}/file` }, `Download ${b.format.toUpperCase()}`),
-        el("a", { class: "small", href: `/api/briefings/${b.id}/markdown`, target: "_blank", rel: "noopener" }, "Markdown"),
+        el("a", { class: "small", href: "#", onclick: (e) => { e.preventDefault(); openProtected(`/api/briefings/${b.id}/html`); } }, "Open"),
+        el("a", { class: "small", href: "#", onclick: (e) => { e.preventDefault(); openProtected(`/api/briefings/${b.id}/file`, `briefing-${b.id.slice(0, 8)}.${b.format}`); } }, `Download ${b.format.toUpperCase()}`),
+        el("a", { class: "small", href: "#", onclick: (e) => { e.preventDefault(); openProtected(`/api/briefings/${b.id}/markdown`); } }, "Markdown"),
         el("button", { class: "small", type: "button", onclick: async () => { if (confirm(`Delete “${b.title}”?`)) { await api(`/api/briefings/${b.id}`, { method: "DELETE" }); loadBriefings(); } } }, "Delete"))));
   }
 }
@@ -743,7 +772,7 @@ function drawGraph(g) {
   if (!nodes.length) { const t = mk("text", { x: 20, y: 30 }); t.textContent = "No entities yet."; svg.replaceChildren(t); }
 }
 
-loadMeta(); loadDocs(); loadTemplates();
+refreshWho(); loadMeta(); loadDocs().catch(() => {}); loadTemplates().catch(() => {});
 </script>
 </body>
 </html>

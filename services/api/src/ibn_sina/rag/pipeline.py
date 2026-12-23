@@ -20,6 +20,7 @@ class RagPipeline:
                  history_turns: int = 6) -> None:
         self.store, self.retriever, self.llm = store, retriever, llm
         self.top_k, self.history_turns = top_k, history_turns
+        self.audit = None
 
     def ask(self, question: str, conversation_id: str | None = None, top_k: int | None = None,
             persist: bool = True) -> Answer:
@@ -31,7 +32,9 @@ class RagPipeline:
         history: list[ChatTurn] = []
         if persist:
             if conversation_id is None:
-                conversation_id = self.store.create_conversation(title=question[:120])
+                from ibn_sina.security import user_id
+
+                conversation_id = self.store.create_conversation(title=question[:120], user_id=user_id())
             elif not self.store.conversation_exists(conversation_id):
                 raise ConversationNotFound(conversation_id)
             previous = self.store.get_messages(conversation_id)
@@ -49,6 +52,12 @@ class RagPipeline:
             grounded=bool(citations) and not generation.refused, latency_ms=latency_ms,
             token_usage=generation.usage, conversation_id=conversation_id,
         )
+        if self.audit is not None:
+            from ibn_sina.security.audit import digest
+
+            self.audit.record("ai.chat", conversation_id, "ok" if answer.grounded else "ungrounded", {
+                "question_sha256": digest(question), "answer_sha256": digest(text), "model": generation.model_id,
+                "cited_chunks": [c.chunk_id for c in citations], "latency_ms": latency_ms})
         if persist and conversation_id:
             self.store.add_message(conversation_id, "user", question)
             answer.message_id = self.store.add_message(

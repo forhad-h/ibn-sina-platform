@@ -177,6 +177,9 @@ jobs:
           bid=$(python3 -c 'import json; print(json.load(open("/tmp/wf-final.json"))["state"]["briefing_id"])')
           curl -fsS -o /tmp/coa.pdf "http://localhost:8000/api/briefings/$bid/file"
           head -c 5 /tmp/coa.pdf | grep -q '%PDF'
+          curl -fsS http://localhost:8000/api/audit/verify | tee /tmp/audit.json
+          grep -q '"ok":true' /tmp/audit.json
+          docker compose exec -T api ibn-sina audit tail --limit 5
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher
