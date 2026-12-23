@@ -236,6 +236,27 @@ class PgStore:
             return False
         return row is not None
 
+    def conversation_owner(self, conversation_id: str) -> str | None:
+        try:
+            with self._pool.connection() as conn:
+                row = conn.execute("SELECT user_id::text AS u FROM conversations WHERE id = %s",
+                                   (conversation_id,)).fetchone()
+        except psycopg.errors.InvalidTextRepresentation:
+            return None
+        return row["u"] if row else None
+
+    def list_conversations(self, user_id: str | None, limit: int = 50) -> list[dict]:
+        where, params = ("WHERE c.user_id = %s", [user_id]) if user_id is not None else ("", [])
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"""SELECT c.id::text AS id, c.title, c.created_at, c.updated_at,
+                          (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id) AS messages
+                   FROM conversations c {where} ORDER BY c.updated_at DESC LIMIT %s""",
+                [*params, limit],
+            ).fetchall()
+        return [{**r, "created_at": r["created_at"].isoformat(), "updated_at": r["updated_at"].isoformat(),
+                 "messages": int(r["messages"])} for r in rows]
+
     def add_message(self, conversation_id, role, content, citations=None, model_id=None, latency_ms=None,
                     token_usage=None, tool_calls=None) -> str:
         with self._pool.connection() as conn:

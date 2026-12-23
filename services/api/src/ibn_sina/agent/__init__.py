@@ -76,8 +76,8 @@ class ResearchAgent:
                 from ibn_sina.security import user_id
 
                 conversation_id = self.store.create_conversation(title=question[:120], user_id=user_id())
-            elif not self.store.conversation_exists(conversation_id):
-                raise ConversationNotFound(conversation_id)
+            elif not _may_continue(self.store, conversation_id):
+                raise ConversationNotFound(conversation_id)  # someone else's reads as missing: no probing ids
             turns = [m for m in self.store.get_messages(conversation_id) if m.role in ("user", "assistant")]
             turns = turns[-2 * self.history_turns:]
             if turns and turns[0].role != "user":
@@ -130,3 +130,10 @@ def build_runner(settings: Any, llm: Any) -> Any:
 
 def _jsonable(x: Any) -> Any:
     return json.loads(json.dumps(x, default=str))
+
+
+def _may_continue(store, conversation_id: str) -> bool:
+    from ibn_sina.security import may_continue_owned
+
+    owner = store.conversation_owner(conversation_id)
+    return owner is not None and may_continue_owned(owner)

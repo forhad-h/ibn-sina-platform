@@ -20,7 +20,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
     "reviewer": READ + ["agent", "tool:*", "workflows:run", "workflows:review", "briefings:write",
                         "documents:write", "entities:write", "anomalies:feedback"],
     "ingest": ["documents:write", "positions:write", "entities:feeds"],
-    "auditor": READ + ["audit:read"],
+    "auditor": READ + ["audit:read", "conversations:all"],
     "admin": ["*"],
 }
 
@@ -32,7 +32,7 @@ ROUTES: list[tuple[set[str], str, str]] = [
     ({"GET"}, r"/api/chunks/[^/]+", "documents:read"),
     ({"POST", "DELETE"}, r"/api/documents(/[^/]+)?", "documents:write"),
     ({"POST"}, r"/api/chat", "chat"),
-    ({"GET"}, r"/api/conversations/[^/]+/messages", "chat"),
+    ({"GET"}, r"/api/conversations(/[^/]+/messages)?", "chat"),
     ({"POST"}, r"/api/briefings/verify", "briefings:read"),
     ({"GET"}, r"/api/briefing-templates", "briefings:read"),
     ({"GET"}, r"/api/briefings(/[^/]+(/(file|html|markdown))?)?", "briefings:read"),

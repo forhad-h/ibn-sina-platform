@@ -35,8 +35,8 @@ class RagPipeline:
                 from ibn_sina.security import user_id
 
                 conversation_id = self.store.create_conversation(title=question[:120], user_id=user_id())
-            elif not self.store.conversation_exists(conversation_id):
-                raise ConversationNotFound(conversation_id)
+            elif not _may_continue(self.store, conversation_id):
+                raise ConversationNotFound(conversation_id)  # someone else's reads as missing: no probing ids
             previous = self.store.get_messages(conversation_id)
             history = [ChatTurn(m.role, m.content) for m in previous if m.role in ("user", "assistant")]
             history = history[-2 * self.history_turns :]
@@ -68,3 +68,10 @@ class RagPipeline:
                 model_id=generation.model_id, latency_ms=latency_ms, token_usage=generation.usage,
             )
         return answer
+
+
+def _may_continue(store, conversation_id: str) -> bool:
+    from ibn_sina.security import may_continue_owned
+
+    owner = store.conversation_owner(conversation_id)
+    return owner is not None and may_continue_owned(owner)

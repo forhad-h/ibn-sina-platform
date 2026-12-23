@@ -225,3 +225,22 @@ def test_audit_chain_and_clearance_in_postgres(pg):
         hits = pg.retriever.retrieve("dark vessel fine credits", 10)
         assert hits and all(h.chunk.document_id != secret.id for h in hits)
     assert any(h.chunk.document_id == secret.id for h in pg.retriever.retrieve("dark vessel fine credits", 10))
+
+
+def test_conversation_owners_in_postgres(pg):
+    import uuid
+
+    from ibn_sina.store.base import ANONYMOUS_USER
+
+    ana, bob = str(uuid.uuid4()), str(uuid.uuid4())
+    c1 = pg.store.create_conversation("first", user_id=ana)
+    c2 = pg.store.create_conversation("second", user_id=bob)
+    pg.store.add_message(c1, "user", "hello")
+    assert pg.store.conversation_owner(c1) == ana and pg.store.conversation_owner(c2) == bob
+    assert pg.store.conversation_owner(str(uuid.uuid4())) is None and pg.store.conversation_owner("nope") is None
+    mine = pg.store.list_conversations(ana)
+    assert [c["id"] for c in mine] == [c1] and mine[0]["messages"] == 1
+    assert {c["id"] for c in pg.store.list_conversations(None)} == {c1, c2}
+    assert pg.store.list_conversations(ANONYMOUS_USER) == []
+    run = pg.workflows.runs.create("coa", "q", {"owner": ana, "clearance": "SECRET"})
+    assert pg.workflows.runs.list()[0]["owner"] == ana and run["state"]["owner"] == ana

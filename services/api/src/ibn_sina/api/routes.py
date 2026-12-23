@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 
-from ibn_sina import __version__
+from ibn_sina import __version__, security
 from ibn_sina.api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -160,11 +161,24 @@ def chat(request: Request, body: ChatRequest) -> ChatResponse:
     return ChatResponse.of(answer)
 
 
+@router.get("/conversations")
+def conversations(request: Request, limit: int = 50, everyone: bool = False) -> list[dict[str, Any]]:
+    """The caller's own conversations, newest first. ``everyone=true`` lists all users' conversations and needs
+    the conversations:all permission (auditors and admins)."""
+    s = _svc(request)
+    p = security.current()
+    if everyone and not (security.single_user(p) or p.can("conversations:all")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "listing everyone's conversations needs conversations:all")
+    who = None if everyone or security.single_user(p) else security.user_id(p)
+    return s.store.list_conversations(who, max(1, min(limit, 200)))
+
+
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
 def conversation_messages(request: Request, conversation_id: str) -> list[MessageOut]:
     _check_uuid(conversation_id, "conversation")
     s = _svc(request)
-    if not s.store.conversation_exists(conversation_id):
+    owner = s.store.conversation_owner(conversation_id)
+    if owner is None or not security.may_read_owned(owner):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
     return [MessageOut(id=m.id, role=m.role, content=m.content, citations=m.citations, model_id=m.model_id,
                        latency_ms=m.latency_ms, created_at=m.created_at, tool_calls=m.tool_calls)

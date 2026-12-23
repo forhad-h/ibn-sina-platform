@@ -129,16 +129,29 @@ class MemoryStore:
     # Conversations ---------------------------------------------------------
     def create_conversation(self, title: str, user_id: str = ANONYMOUS_USER) -> str:
         cid = new_id()
-        self._conversations[cid] = {"title": title, "user_id": user_id}
+        now = datetime.now(UTC).isoformat()
+        self._conversations[cid] = {"title": title, "user_id": user_id, "created_at": now, "updated_at": now}
         self._messages[cid] = []
         return cid
 
     def conversation_exists(self, conversation_id: str) -> bool:
         return conversation_id in self._conversations
 
+    def conversation_owner(self, conversation_id: str) -> str | None:
+        c = self._conversations.get(conversation_id)
+        return c["user_id"] if c else None
+
+    def list_conversations(self, user_id: str | None, limit: int = 50) -> list[dict]:
+        rows = [{"id": cid, "title": c["title"], "created_at": c["created_at"], "updated_at": c["updated_at"],
+                 "messages": len(self._messages.get(cid, []))}
+                for cid, c in self._conversations.items() if user_id is None or c["user_id"] == user_id]
+        rows.sort(key=lambda r: r["updated_at"], reverse=True)
+        return rows[:limit]
+
     def add_message(self, conversation_id, role, content, citations=None, model_id=None, latency_ms=None,
                     token_usage=None, tool_calls=None) -> str:
         mid = new_id()
+        self._conversations[conversation_id]["updated_at"] = datetime.now(UTC).isoformat()
         self._messages[conversation_id].append(
             StoredMessage(mid, conversation_id, role, content, citations, model_id, latency_ms,
                           datetime.now(UTC).isoformat(), tool_calls)

@@ -72,6 +72,32 @@ def user_id(principal: Principal | None = None) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"ibn-sina:{p.method}:{p.user}"))
 
 
+def single_user(principal: Principal | None = None) -> bool:
+    """No sign-in configured (or the service itself): everything belongs to the one anonymous user."""
+    return (principal or current()).method in ("none", "system")
+
+
+def may_read_owned(owner: str | None, principal: Principal | None = None) -> bool:
+    """Conversations and analyses are private to whoever started them. ``conversations:all`` (auditors and
+    admins) lets a principal read anyone's; a record with no owner belongs to the anonymous user."""
+    p = principal or current()
+    if single_user(p) or p.can("conversations:all"):
+        return True
+    from ibn_sina.store.base import ANONYMOUS_USER
+
+    return (owner or ANONYMOUS_USER) == user_id(p)
+
+
+def may_continue_owned(owner: str | None, principal: Principal | None = None) -> bool:
+    """Adding to a conversation is for its owner only: reading someone's chat never lets you write into it."""
+    p = principal or current()
+    if single_user(p):
+        return True
+    from ibn_sina.store.base import ANONYMOUS_USER
+
+    return (owner or ANONYMOUS_USER) == user_id(p)
+
+
 def visible_document_ids(store, wanted: list[str] | None = None) -> list[str] | None:
     """Documents the current principal may read, as a retrieval scope. None means "no restriction" (everything
     is visible and no scope was asked for), so unrestricted searches keep their fast path."""

@@ -95,6 +95,24 @@ processes. A trigger refuses any `UPDATE` or `DELETE` on `audit_log`. `GET /api/
 it returns the latest hash so that hash can be anchored elsewhere. The tests tamper with records in memory and
 in Postgres (with the trigger switched off), and verification catches both.
 
+## Ownership
+
+Conversations and course-of-action analyses belong to whoever started them. The owner is a stable id derived
+from the sign-in method and user name (`security.user_id`), stored on the conversation row and in the run's
+state.
+
+* A conversation can be read and continued (through chat, the assistant or its stream) only by its owner. A
+  foreign id answers 404, exactly like a missing one, so ids can't be probed.
+* `conversations:all` (auditors and admins by default) lets a principal read anyone's conversation and list
+  everyone's (`GET /api/conversations?everyone=true`), but never write into it.
+* An analysis is visible to its starter and to reviewers (`workflows:review`), who need to see runs to approve
+  them, always within the caller's clearance.
+* `GET /api/conversations` lists the caller's own conversations, newest first; the web page shows them in a
+  picker above the chat and clears the chat on sign-out, so the next person never continues the last one's
+  conversation.
+* With sign-in off (`IBN_SINA_AUTH=none`) there is one anonymous user who owns everything, as before.
+* Briefings stay shared: they are finished products, filtered by clearance only.
+
 ## Guards
 
 `security/guards.py` adds three guards, all on the path between documents and models:
@@ -141,8 +159,6 @@ or garak can be pointed at the HTTP API for broader sweeps.
 
 ## Not covered yet
 
-* **Ownership of conversations and runs.** These have unguessable ids, and runs are filtered by clearance, but
-  a principal with the right clearance who learns another user's conversation id can read it.
 * **An OIDC login flow in the built-in UI** (paste a token for now), and token revocation lists. JWT expiry is
   enforced.
 * **The rest of Phase 7:** on-prem model serving (vLLM), a model-based input/output filter, an LLM-graded
