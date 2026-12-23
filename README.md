@@ -734,7 +734,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 ### Phase 7 — Defense Polish + Production (Weeks 11-12)
 **Goal**: Production-grade, defense-deployable
 
-- [ ] On-premises LLM support (vLLM serving Llama 3.3 70B)
+- [x] On-premises LLM support (vLLM serving Llama 3.3 70B, or any OpenAI-compatible server) for answers, the research assistant, workflow roles and briefings (docs/local-models.md; tested against a stand-in server, not a real model)
 - [x] Air-gap mode (no external API calls: settings that call out are refused, connections to public addresses are blocked)
 - [ ] Llama Guard / ShieldGemma input-output filtering (a rule-based prompt-injection screen of retrieved text is in; a model-based filter is not)
 - [x] PII redaction on text sent to external models, and optionally on answers (pattern-based: e-mail, phone, card, IBAN; Presidio can replace it)

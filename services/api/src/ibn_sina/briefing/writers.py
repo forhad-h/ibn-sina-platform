@@ -282,6 +282,24 @@ def cited_text(message: Any) -> str:
     return "".join(parts).strip()
 
 
+class ChatWriter:
+    """Any model with ``complete(system, user)``: local models through vLLM (OpenAI-compatible)."""
+
+    parallel = True
+
+    def __init__(self, llm: Any) -> None:
+        self.llm = llm
+        self.name = llm.name
+
+    def write_section(self, task: SectionTask) -> Generation:
+        if not task.passages:
+            return Generation(NOT_COVERED, self.name)
+        user = f"Source passages:\n\n{format_context(task.passages)}\n\n{section_instructions(task, cite_hint=True)}"
+        from ibn_sina.security.guards import outbound
+
+        return self.llm.complete(SYSTEM_PROMPT, outbound(user))
+
+
 class OllamaWriter:
     parallel = True
 
@@ -327,4 +345,6 @@ def writer_for(llm: LLM) -> BriefingWriter:
         return AnthropicWriter(llm)
     if isinstance(llm, OllamaLLM):
         return OllamaWriter(llm)
+    if hasattr(llm, "complete"):
+        return ChatWriter(llm)
     return AnswerAdapterWriter(llm)

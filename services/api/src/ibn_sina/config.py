@@ -24,7 +24,12 @@ class Settings(BaseSettings):
 
     # Answer generation: "extractive" needs no model (quotes the best sentences with citations),
     # "anthropic" uses Claude, "ollama" uses a local model.
-    llm_provider: Literal["extractive", "anthropic", "ollama"] = "extractive"
+    llm_provider: Literal["extractive", "anthropic", "ollama", "vllm"] = "extractive"
+    # "vllm": a model on your own GPUs behind vLLM's OpenAI-compatible API (or any server that speaks it).
+    vllm_url: str = "http://localhost:8001/v1"
+    vllm_model: str = "meta-llama/Llama-3.3-70B-Instruct"
+    vllm_api_key: str = ""  # vLLM's --api-key, if set
+    vllm_max_tokens: int = 2048
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     anthropic_max_tokens: int = 16000
@@ -72,11 +77,11 @@ class Settings(BaseSettings):
 
     # Research assistant (Phase 2). "auto" uses Claude's tool use when llm_provider is anthropic and the
     # offline planner otherwise; the planner needs no model and is what CI evaluates.
-    agent_runner: Literal["auto", "planner", "anthropic"] = "auto"
+    agent_runner: Literal["auto", "planner", "anthropic", "local"] = "auto"
     agent_max_steps: int = Field(default=8, ge=1, le=20)  # model turns before the loop gives up
     # Multi-agent workflows (Phase 6): "auto" uses Claude for the roles when llm_provider is anthropic, otherwise
     # rules and templates (no model).
-    workflow_roles: Literal["auto", "rules", "anthropic"] = "auto"
+    workflow_roles: Literal["auto", "rules", "anthropic", "local"] = "auto"
 
     # Access control and audit (Phase 7). "none" keeps the open development mode; "token" checks static API tokens
     # (configured by SHA-256); "oidc" checks bearer JWTs from an identity provider such as Keycloak.

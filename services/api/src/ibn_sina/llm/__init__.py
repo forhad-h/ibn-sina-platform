@@ -38,6 +38,10 @@ def build_llm(settings: Settings) -> LLM:
             effort=settings.anthropic_effort,
             max_tokens=settings.anthropic_max_tokens,
         )
+    if provider == "vllm":
+        from ibn_sina.llm.openai_compat import LocalLLM, local_client
+
+        return LocalLLM(local_client(settings))
     if provider == "ollama":
         from ibn_sina.llm.ollama import OllamaLLM
 

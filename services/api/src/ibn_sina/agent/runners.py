@@ -122,6 +122,74 @@ class ClaudeRunner:
 
 
 # ------------------------------------------------------------------------------------------------------------
+# A local model (vLLM, or any OpenAI-compatible server with tool calling).
+
+
+def _openai_tools() -> list[dict[str, Any]]:
+    return [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                              "parameters": t["input_schema"]}} for t in TOOL_SPECS]
+
+
+class LocalToolRunner:
+    """The same tool-use loop as ``ClaudeRunner``, over the OpenAI chat-completions format that vLLM serves
+    (start vLLM with ``--enable-auto-tool-choice`` and the tool-call parser for the model, e.g. ``llama3_json``).
+    Tool input is validated against each tool's schema before it runs; invalid input goes back to the model."""
+
+    def __init__(self, client: Any, max_steps: int = 8) -> None:
+        self.client, self.max_steps = client, max_steps
+        self.name = client.name
+
+    def run(self, question: str, history: list[dict[str, Any]], box: Toolbox, emit: Emit,
+            tool_log: list[dict[str, Any]]) -> tuple[str, str]:
+        import json
+
+        from jsonschema import Draft202012Validator
+
+        from ibn_sina.llm.openai_compat import ModelCallError
+
+        validators = {t["name"]: Draft202012Validator(t["input_schema"]) for t in TOOL_SPECS}
+        messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM}]
+        messages += [{"role": h["role"], "content": outbound(h["content"])} for h in history]
+        messages.append({"role": "user", "content": outbound(question)})
+        tools = _openai_tools()
+        for step in range(self.max_steps):
+            try:
+                out = self.client.chat(messages, tools=tools)
+            except ModelCallError as exc:
+                log.warning("local model call failed: %s", exc)
+                return f"The local model could not answer: {exc}.", self.name
+            msg, reason = out["message"], out["finish_reason"]
+            text = (msg.get("content") or "").strip()
+            calls = msg.get("tool_calls") or []
+            if text and calls:
+                emit({"type": "thinking_aloud", "text": text})
+            if not calls:
+                if reason == "length":
+                    text += "\n\n(Answer truncated at the output limit.)"
+                return text, self.name
+            messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            for i, c in enumerate(calls):
+                fn = c.get("function") or {}
+                name, call_id = fn.get("name", ""), c.get("id") or f"call_{step}_{i}"
+                try:
+                    args = json.loads(fn.get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = None
+                if not isinstance(args, dict):
+                    errors: list[Any] = ["the arguments are not a JSON object"]
+                elif name not in validators:
+                    errors = [f"there is no tool named {name!r}"]
+                else:
+                    errors = sorted(validators[name].iter_errors(args), key=str)
+                if errors:
+                    content = "INVALID_INPUT: " + "; ".join(getattr(e, "message", str(e)) for e in errors)[:500]
+                else:
+                    content = outbound(call_tool(box, name, args, emit, tool_log, call_id).text) or "(empty)"
+                messages.append({"role": "tool", "tool_call_id": call_id, "content": content})
+        return "I stopped after the maximum number of tool calls without a final answer.", self.name
+
+
+# ------------------------------------------------------------------------------------------------------------
 # Offline planner.
 
 POSITION = re.compile(r"\b(where|position|positions|located|location|last\s+(?:seen|reported|known)|track|tracks|"

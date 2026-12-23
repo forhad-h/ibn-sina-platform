@@ -128,7 +128,7 @@ def check_settings(settings) -> list[str]:
     """Settings that would call an outside service while air-gapped."""
     problems = []
     if settings.llm_provider == "anthropic":
-        problems.append("IBN_SINA_LLM_PROVIDER=anthropic calls the Anthropic API (use extractive or ollama)")
+        problems.append("IBN_SINA_LLM_PROVIDER=anthropic calls the Anthropic API (use extractive, ollama or vllm)")
     if settings.entity_extractor == "anthropic":
         problems.append("IBN_SINA_ENTITY_EXTRACTOR=anthropic calls the Anthropic API")
     if settings.agent_runner == "anthropic":
@@ -140,6 +140,8 @@ def check_settings(settings) -> list[str]:
     if settings.auth == "oidc" and settings.oidc_issuer and not _private_url(settings.oidc_jwks_url or
                                                                               settings.oidc_issuer):
         problems.append("the OIDC issuer is not on a private network")
+    if settings.llm_provider == "vllm" and not _private_url(settings.vllm_url):
+        problems.append(f"IBN_SINA_VLLM_URL={settings.vllm_url} is not a private address")
     for name in ("ollama_url",):
         url = getattr(settings, name)
         if (settings.llm_provider == "ollama" or settings.embeddings_provider == "ollama") and not _private_url(url):

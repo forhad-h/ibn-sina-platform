@@ -60,6 +60,33 @@ services:
     volumes:
       - ./deploy/keycloak:/opt/keycloak/data/import:ro
 
+  # Optional on-premises model on NVIDIA GPUs: docker compose --profile vllm up, then set in .env
+  #   IBN_SINA_LLM_PROVIDER=vllm
+  #   IBN_SINA_VLLM_URL=http://vllm:8000/v1
+  #   IBN_SINA_VLLM_MODEL=meta-llama/Llama-3.3-70B-Instruct
+  # Llama 3.3 70B needs about 2x80 GB of GPU memory in bf16 (VLLM_TP=2), or an AWQ/FP8 build on less. Put the
+  # weights in ./models/hf (or let it download once with HF_TOKEN, then go offline). See docs/local-models.md.
+  vllm:
+    image: vllm/vllm-openai:latest
+    profiles: ["vllm"]
+    command: ["--model", "${IBN_SINA_VLLM_MODEL:-meta-llama/Llama-3.3-70B-Instruct}",
+              "--served-model-name", "${IBN_SINA_VLLM_MODEL:-meta-llama/Llama-3.3-70B-Instruct}",
+              "--tensor-parallel-size", "${VLLM_TP:-2}", "--max-model-len", "32768",
+              "--enable-auto-tool-choice", "--tool-call-parser", "llama3_json"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_OFFLINE: ${HF_HUB_OFFLINE:-0}
+    ipc: host
+    volumes:
+      - ./models/hf:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   # Optional local LLM: docker compose --profile ollama up, then set IBN_SINA_LLM_PROVIDER=ollama.
   ollama:
     image: ollama/ollama:latest
