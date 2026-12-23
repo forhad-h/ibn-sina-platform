@@ -25,14 +25,23 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 def call_tool(box: Toolbox, name: str, args: dict[str, Any], emit: Emit, log_: list[dict[str, Any]],
               call_id: str) -> ToolOutput:
+    from ibn_sina import telemetry
+
     emit({"type": "tool_call", "id": call_id, "name": name, "input": args, "label": box.describe(name, args)})
-    try:
-        out = box.run(name, args)
-    except ToolError as exc:
-        out = ToolOutput(f"Error: {exc}", error=str(exc))
-    except Exception as exc:  # a broken tool must not end the run; the model sees the error
-        log.exception("tool %s failed", name)
-        out = ToolOutput(f"Error: the tool failed ({type(exc).__name__}).", error=type(exc).__name__)
+    with telemetry.span(f"execute_tool {name}", **{"gen_ai.operation.name": "execute_tool",
+                                                   "gen_ai.tool.name": name}) as s:
+        try:
+            out = box.run(name, args)
+        except ToolError as exc:
+            out = ToolOutput(f"Error: {exc}", error=str(exc))
+        except Exception as exc:  # a broken tool must not end the run; the model sees the error
+            log.exception("tool %s failed", name)
+            out = ToolOutput(f"Error: the tool failed ({type(exc).__name__}).", error=type(exc).__name__)
+        outcome = "error" if out.error else ("empty" if out.empty else "ok")
+        s.set_attribute("ibn_sina.tool.outcome", outcome)
+        s.set_attribute("ibn_sina.tool.sources", len(out.sources or []))
+    telemetry.count("ibn_sina.agent.tool_calls", "Tool calls made by the research assistant",
+                    {"gen_ai.tool.name": name, "ibn_sina.tool.outcome": outcome})
     entry = {"id": call_id, "name": name, "input": args, "sources": out.sources, "error": out.error,
              "empty": out.empty, "data": out.data}
     log_.append(entry)

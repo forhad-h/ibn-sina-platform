@@ -88,8 +88,17 @@ class ResearchAgent:
 
         box = Toolbox(self.store, self.retriever, self.entities, self.positions, self.top_k, self.anomalies)
         tool_log: list[dict[str, Any]] = []
-        text, model_id = self.runner.run(question, history, box, emit, tool_log)
-        text, report = verify(text, box.sources, tool_log)
+        from ibn_sina import telemetry
+
+        with telemetry.span("agent.run", **{"ibn_sina.agent.runner": self.runner.name,
+                                            "ibn_sina.question.chars": len(question)}) as s:
+            text, model_id = self.runner.run(question, history, box, emit, tool_log)
+            text, report = verify(text, box.sources, tool_log)
+            s.set_attribute("ibn_sina.agent.tool_calls", len(tool_log))
+            s.set_attribute("ibn_sina.answer.verified", bool(report.get("verified")))
+            s.set_attribute("ibn_sina.answer.citations", len(report.get("cited") or []))
+        telemetry.count("ibn_sina.answers", "Answers given", {"ibn_sina.surface": "agent",
+                                                             "ibn_sina.answer.grounded": bool(report.get("cited"))})
         from ibn_sina.security.guards import shown
 
         text = shown(text)

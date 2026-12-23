@@ -59,8 +59,17 @@ class BriefingService:
 
     # Creating ------------------------------------------------------------------
     def create(self, request: BriefingRequest, *, schedule_id: str | None = None) -> BriefingRecord:
+        from ibn_sina import telemetry
+
         started = time.perf_counter()
-        return self.publish(self.generator.generate(request), request, schedule_id=schedule_id, started=started)
+        with telemetry.span("briefing.generate", **{"ibn_sina.briefing.scheduled": schedule_id is not None,
+                                                    "ibn_sina.briefing.format": getattr(request, "format", None)}) as s:
+            briefing = self.generator.generate(request)
+            s.set_attribute("ibn_sina.briefing.sections", len(getattr(briefing, "sections", []) or []))
+            record = self.publish(briefing, request, schedule_id=schedule_id, started=started)
+        telemetry.count("ibn_sina.briefings", "Briefings generated",
+                        {"ibn_sina.briefing.scheduled": schedule_id is not None})
+        return record
 
     def publish(self, briefing: Briefing, request: BriefingRequest, *, schedule_id: str | None = None,
                 started: float | None = None) -> BriefingRecord:
