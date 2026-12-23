@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
+from pydantic import BaseModel, Field
 
 from ibn_sina import __version__, security, telemetry
 from ibn_sina.api.schemas import (
@@ -60,6 +61,55 @@ def auth_config(request: Request) -> dict[str, Any]:
     """Public: how the web page signs in (no auth, a pasted token, or OIDC with these endpoints)."""
     s = _svc(request)
     return s.auth.web_config(s.settings)
+
+
+class RevokeIn(BaseModel):
+    """Exactly one of: a user (everything issued to them until now), an OIDC token id, or an API token's SHA-256."""
+
+    user: str | None = Field(default=None, min_length=1, max_length=200)
+    jti: str | None = Field(default=None, min_length=1, max_length=200)
+    token_sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/auth/logout")
+def logout(request: Request) -> dict[str, Any]:
+    """Revoke the access token this request was made with (OIDC). API tokens are shared secrets configured by an
+    administrator, so signing out of the page leaves them valid; an admin revokes those."""
+    s = _svc(request)
+    p = security.current()
+    if p.method != "oidc" or not p.token_id:
+        return {"revoked": False}
+    s.auth.revocations.add(p.token_id, p.user, reason="signed out", expires_at=p.expires_at)
+    s.audit.record("auth.logout", p.user, "ok", {})
+    return {"revoked": True}
+
+
+@router.get("/auth/revocations")
+def revocations(request: Request) -> list[dict[str, Any]]:
+    return [r.to_dict() for r in _svc(request).auth.revocations.list()]
+
+
+@router.post("/auth/revocations", status_code=201)
+def revoke(request: Request, body: RevokeIn) -> dict[str, Any]:
+    given = [k for k in ("user", "jti", "token_sha256") if getattr(body, k)]
+    if len(given) != 1:
+        raise HTTPException(422, "give exactly one of user, jti or token_sha256")
+    key = {"user": "user:", "jti": "jti:", "token_sha256": "sha256:"}[given[0]] + getattr(body, given[0]).strip()
+    s = _svc(request)
+    r = s.auth.revocations.add(key.lower() if given[0] == "token_sha256" else key, security.current().user,
+                               reason=body.reason)
+    s.audit.record("auth.revoke", r.key if not r.key.startswith("sha256:") else r.key[:19], "ok",
+                   {"reason": body.reason})
+    return r.to_dict()
+
+
+@router.delete("/auth/revocations/{key}", status_code=204)
+def unrevoke(request: Request, key: str) -> None:
+    s = _svc(request)
+    if not s.auth.revocations.remove(key):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such revocation")
+    s.audit.record("auth.unrevoke", key if not key.startswith("sha256:") else key[:19], "ok", {})
 
 
 @router.get("/whoami")

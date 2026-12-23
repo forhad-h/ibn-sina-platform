@@ -159,8 +159,6 @@ or garak can be pointed at the HTTP API for broader sweeps.
 
 ## Not covered yet
 
-* **Token revocation lists.** JWT expiry is enforced (15-minute tokens in the development realm). The web
-  sign-in flow is in docs/sign-in.md.
 * **The rest of Phase 7:** a model-based input/output filter, an LLM-graded
   regression suite, load tests and a deploy guide.
 * **The guards are rule-based.** The injection screen catches phrasing that addresses the model; a paraphrased

@@ -284,3 +284,14 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS audit_log_no_change ON audit_log;
 CREATE TRIGGER audit_log_no_change BEFORE UPDATE OR DELETE ON audit_log
   FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();
+
+-- Token revocation: a single token (its jti, or the SHA-256 of an API token) or everything a user was issued
+-- before a moment ("not_before"), checked on every request.
+CREATE TABLE IF NOT EXISTS revoked_tokens (
+  key TEXT PRIMARY KEY,           -- jti:<id> | sha256:<hex> | user:<name>
+  not_before TIMESTAMPTZ,         -- user entries: tokens issued before this are refused
+  expires_at TIMESTAMPTZ,         -- single tokens: the entry can go once the token has expired anyway
+  revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  revoked_by TEXT NOT NULL,
+  reason TEXT
+);

@@ -743,6 +743,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Authentication (API tokens, or OIDC bearer tokens with Keycloak realm roles) and clearance filtering of documents, entities, briefings and workflows
 - [x] Ownership: conversations and analyses are private to their starter (auditors may read, reviewers see analyses)
 - [x] Web sign-in with Keycloak (Authorization Code + PKCE), a development realm, and a CI job against a real Keycloak (docs/sign-in.md)
+- [x] Token revocation: sign-out revokes the page's token; admins revoke one token or everything a user was issued (docs/sign-in.md)
 - [ ] RAGAS / DeepEval regression suite in CI
 - [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [x] Observability: OpenTelemetry traces and metrics over OTLP to a Collector, on bayt-al-hikma's telemetry conventions, with GenAI token metrics and nothing classified in spans (docs/observability.md)

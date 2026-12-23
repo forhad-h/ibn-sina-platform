@@ -93,6 +93,9 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
                           settings.top_k, settings.history_turns, anomalies=anomalies)
     policy = Policy.load(settings.policy_file)
     audit = AuditLog(PgAuditStore(store.pool) if getattr(store, "pool", None) is not None else MemoryAuditStore())
+    from ibn_sina.security.revocation import build_revocations
+
+    revocations = build_revocations(store)
     agent.audit = audit
     workflows = WorkflowService(build_workflow_store(store), agent, workflow_roles or build_roles(settings, entities),
                                 briefings, store)
@@ -112,7 +115,7 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
         agent=agent,
         workflows=workflows,
         policy=policy,
-        auth=Authenticator(settings, policy),
+        auth=_authenticator(settings, policy, revocations),
         audit=audit,
     )
 
@@ -141,3 +144,9 @@ def _linker(settings: Settings):
 
         return WikidataLinker(settings.wikidata_url)
     return None
+
+
+def _authenticator(settings, policy, revocations) -> Authenticator:
+    auth = Authenticator(settings, policy)
+    auth.revocations = revocations
+    return auth

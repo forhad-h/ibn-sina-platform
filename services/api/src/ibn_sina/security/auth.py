@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,7 @@ class Authenticator:
                     raise ValueError("each API token needs a user and the token's sha256")
             if not self.tokens:
                 raise ValueError("IBN_SINA_AUTH=token needs at least one token in IBN_SINA_API_TOKENS")
+        self.revocations = None  # a RevocationList, set by build_services
         self.oidc = None
         if self.mode == "oidc":
             if not (settings.oidc_issuer and settings.oidc_audience):
@@ -64,16 +66,23 @@ class Authenticator:
         token = authorization[7:].strip()
         return self._token(token) if self.mode == "token" else self._jwt(token)
 
-    def _principal(self, user: str, roles, clearance: str | None, method: str) -> Principal:
+    def _principal(self, user: str, roles, clearance: str | None, method: str, **token) -> Principal:
         roles = tuple(sorted(set(roles)))
-        return Principal(user, roles, cls.normalize(clearance) if clearance else self.default_clearance, method,
-                         self.policy.permissions(roles))
+        p = Principal(user, roles, cls.normalize(clearance) if clearance else self.default_clearance, method,
+                      self.policy.permissions(roles), **token)
+        if self.revocations is not None:
+            hit = self.revocations.revoked(token_id=p.token_id, users=tuple({user, p.subject} - {None}),
+                                           issued_at=p.issued_at)
+            if hit is not None:
+                raise AuthError("token revoked")
+        return p
 
     def _token(self, token: str) -> Principal:
         digest = token_hash(token)
         for t in self.tokens:
             if hmac.compare_digest(digest, str(t["sha256"]).lower()):
-                return self._principal(t["user"], t.get("roles", []), t.get("clearance"), "token")
+                return self._principal(t["user"], t.get("roles", []), t.get("clearance"), "token",
+                                       token_id=f"sha256:{digest}")
         raise AuthError("unknown token")
 
     def _jwt(self, token: str) -> Principal:
@@ -91,7 +100,12 @@ class Authenticator:
         roles += list(((claims.get("resource_access") or {}).get(o["audience"]) or {}).get("roles", []))
         user = claims.get("preferred_username") or claims["sub"]
         clearance = claims.get(o["clearance_claim"]) or clearance_from_roles(roles)
-        return self._principal(user, [r for r in roles if not r.startswith(CLEARANCE_ROLE)], clearance, "oidc")
+        def stamp(v):
+            return (datetime.fromtimestamp(v, UTC) if isinstance(v, int | float) else None)
+        return self._principal(user, [r for r in roles if not r.startswith(CLEARANCE_ROLE)], clearance, "oidc",
+                               token_id=f"jti:{claims['jti']}" if claims.get("jti") else None,
+                               issued_at=stamp(claims.get("iat")), expires_at=stamp(claims.get("exp")),
+                               subject=claims.get("sub"))
 
     def web_config(self, settings) -> dict[str, Any]:
         """What the web page needs to sign in: the mode and, for OIDC with a public client, the endpoints."""

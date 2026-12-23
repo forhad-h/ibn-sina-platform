@@ -44,7 +44,7 @@ class SecurityMiddleware:
                                    [(b"www-authenticate", b'Bearer realm="ibn-sina"')])
         token = set_current(principal)
         try:
-            if permission != "public" and not principal.can(permission):
+            if permission not in ("public", "authenticated") and not principal.can(permission):
                 services.audit.record("policy.denied", f"{method} {path}", "denied",
                                       {"permission": permission})
                 return await _json(send, 403, {"detail": f"your roles do not allow {permission}"})

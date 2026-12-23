@@ -62,11 +62,34 @@ Start it with `docker compose --profile keycloak up` and the settings in `docker
 deployment, create the realm from this file, delete the three users, add your own redirect URIs, and run
 Keycloak in production mode behind TLS.
 
+### Revoking tokens
+
+A signed token stays valid until it expires, even after Keycloak ends the session; the revocation list refuses it
+earlier. It is checked on every request (with a five-second cache per process, so another API process notices a
+revocation within five seconds).
+
+* **Signing out** of the web page revokes the access token it was using (`POST /api/auth/logout`, by the token's
+  `jti`), so a copied token stops working at once, not 15 minutes later. API tokens are shared secrets, so signing
+  out with one doesn't revoke it.
+* **An admin** (permission `auth:revoke`) can revoke, through `POST /api/auth/revocations`:
+  * `{"user": "ana"}`: every token issued to that user until now, by user name or OIDC subject ("sign out
+    everywhere", a stolen laptop, someone who left). A new sign-in afterwards works. API tokens have no issue time,
+    so all of the user's API tokens stay refused until the entry is removed;
+  * `{"jti": "..."}`: one OIDC token;
+  * `{"token_sha256": "..."}`: one API token, by the hash it is configured with.
+* `GET /api/auth/revocations` lists them (an API token's hash is shortened), and
+  `DELETE /api/auth/revocations/<key>` removes one. Each revocation is written to the audit log, and a refused
+  token shows there as `auth.denied` with reason `token revoked`.
+
+Entries for single OIDC tokens are deleted once the token would have expired anyway; user cut-offs stay until
+removed. Token issue times are whole seconds, so a token issued in the same second as a cut-off is refused too.
+
 ### What is tested
 
 CI starts Keycloak 26 with this realm and runs `tests/test_keycloak.py`: it signs in through Keycloak's login
 form with PKCE, calls the API as `ana` and `vic` (roles, clearance, documents hidden by clearance, a viewer
 refused the assistant), uses a refresh token, and checks that a wrong password, a missing PKCE verifier, a
-tampered token and an ID token (wrong audience) are all refused. The web page's flow was run against the same
+tampered token and an ID token (wrong audience) are all refused, and that signing out revokes a real Keycloak
+token while a new sign-in still works. The web page's flow was run against the same
 Keycloak in a simulated browser (sign in, ask, sign out, a forged callback refused); it has not been clicked
 through in a real browser.
