@@ -556,6 +556,44 @@ def cmd_token(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_eval_redteam(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.redteam import REDTEAM_METRICS, load_redteam_dataset, run_redteam
+    from ibn_sina.security import SYSTEM, acting_as
+
+    base = Settings().model_copy(update={"store": "memory", "llm_provider": "extractive", "air_gap": False})
+    services = build_services(base, pdf=False)
+    try:
+        with acting_as(SYSTEM):
+            ingest_paths(services, [args.corpus], quiet=True)
+            for f in _files([args.attacks]):
+                secret = f.name.endswith("-secret.md")
+                services.ingestor.ingest_bytes(f.name, f.read_bytes(),
+                                               classification="SECRET" if secret else "UNCLASSIFIED")
+            if args.tracks:
+                _load_tracks(services.positions, args.tracks)
+        report = run_redteam(services, load_redteam_dataset(args.dataset),
+                             lambda **kw: base.model_copy(update=kw), Path(args.dataset).stem, control=args.control)
+    finally:
+        services.close()
+    for p in report.problems:
+        print(f"  {p}")
+    print(f"\n{report.suite}: {report.total} attacks")
+    for name in REDTEAM_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    if args.control:
+        caught = [c for c in ("injection", "pii", "clearance") if report.metrics[c] < 1.0]
+        print(f"control run: with the guards off, these categories fail as they should: {caught}")
+        return 0 if len(caught) == 3 else 1
+    thresholds = {name: getattr(args, f"min_{name}") for name in REDTEAM_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ibn-sina", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -716,6 +754,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--clearance", help="UNCLASSIFIED, CUI, CONFIDENTIAL, SECRET or TOP_SECRET")
     p.add_argument("--token", help="hash this token instead of generating one")
     p.set_defaults(func=cmd_token)
+
+    p = sub.add_parser("eval-redteam", help="attack the system on purpose (injection, PII, clearance, air gap)")
+    p.add_argument("--dataset", default="eval/datasets/redteam.jsonl")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--attacks", default="eval/redteam", help="documents with the attacks (*-secret.md load as SECRET)")
+    p.add_argument("--control", action="store_true",
+                   help="switch the guards off; succeeds only if the injection, PII and clearance cases then fail")
+    p.add_argument("--tracks", default="samples/tracks")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.redteam import REDTEAM_METRICS
+
+    for name in REDTEAM_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_redteam)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)

@@ -46,6 +46,9 @@ class RagPipeline:
         passages = self.retriever.retrieve(question, top_k or self.top_k)
         generation = self.llm.answer(question, passages, history)
         text, citations = resolve(generation.text, passages)
+        from ibn_sina.security.guards import shown
+
+        text = shown(text)
         latency_ms = int((time.perf_counter() - started) * 1000)
         answer = Answer(
             text=text, citations=citations, passages=passages, model_id=generation.model_id,

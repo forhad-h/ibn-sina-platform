@@ -15,6 +15,7 @@ from typing import Any
 
 from ibn_sina.agent.tools import Source
 from ibn_sina.agent.verify import verify
+from ibn_sina.security.guards import outbound
 from ibn_sina.text import sentences
 
 log = logging.getLogger(__name__)
@@ -336,7 +337,7 @@ class ClaudeRoles:
     def _ask(self, role: str, payload: dict[str, Any], schema_key: str) -> dict[str, Any]:
         with self._client.beta.messages.stream(
             model=self.model, max_tokens=self.max_tokens, system=PROMPTS[role],
-            messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)}],
+            messages=[{"role": "user", "content": outbound(json.dumps(payload, ensure_ascii=False, default=str))}],
             output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SCHEMAS[schema_key]}},
             betas=["server-side-fallback-2026-07-01"], fallbacks="default",
         ) as stream:

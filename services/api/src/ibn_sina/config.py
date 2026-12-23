@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     oidc_jwks_url: str = ""  # default: <issuer>/protocol/openid-connect/certs (Keycloak)
     oidc_clearance_claim: str = "clearance"
     policy_file: str = ""  # JSON {"roles": {"analyst": ["agent", "tool:*", ...]}} replacing the default grants
+    # Guards (Phase 7). air_gap refuses settings that call outside services and blocks outbound connections to
+    # public addresses; pii_redaction "external" redacts PII sent to external model providers, "all" also what
+    # users see; injection_guard cuts instruction-like sentences out of retrieved passages.
+    air_gap: bool = False
+    pii_redaction: Literal["off", "external", "all"] = "off"
+    injection_guard: bool = True
 
 
 @lru_cache

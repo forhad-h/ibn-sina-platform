@@ -90,6 +90,10 @@ class ResearchAgent:
         tool_log: list[dict[str, Any]] = []
         text, model_id = self.runner.run(question, history, box, emit, tool_log)
         text, report = verify(text, box.sources, tool_log)
+        from ibn_sina.security.guards import shown
+
+        text = shown(text)
+        report["guarded_sources"] = [s.n for s in box.sources if s.guarded]
         cited = report["cited"]
         latency_ms = int((time.perf_counter() - started) * 1000)
         result = AgentResult(text=text, sources=box.sources, steps=tool_log, verification=report,

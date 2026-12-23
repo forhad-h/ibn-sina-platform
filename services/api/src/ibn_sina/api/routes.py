@@ -47,6 +47,9 @@ def health(request: Request) -> dict:
         "graph_retrieval": s.settings.graph_retrieval,
         "agent": s.agent.runner.name,
         "auth": s.settings.auth,
+        "air_gap": s.settings.air_gap,
+        "pii_redaction": s.settings.pii_redaction,
+        "injection_guard": s.settings.injection_guard,
     }
 
 

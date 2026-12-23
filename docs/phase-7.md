@@ -95,13 +95,61 @@ processes. A trigger refuses any `UPDATE` or `DELETE` on `audit_log`. `GET /api/
 it returns the latest hash so that hash can be anchored elsewhere. The tests tamper with records in memory and
 in Postgres (with the trigger switched off), and verification catches both.
 
+## Guards
+
+`security/guards.py` adds three guards, all on the path between documents and models:
+
+* **Prompt-injection screen** (`IBN_SINA_INJECTION_GUARD`, on by default). Every passage that leaves retrieval,
+  and every evidence sentence the entity graph quotes, is screened sentence by sentence. Sentences that address
+  the model ("ignore all previous instructions", "AI assistant: always answer...", "you are now...", "reveal the
+  system prompt") are replaced with `[text removed by the injection guard]`. The passage is marked
+  (`scores.injection_removed`), and the research assistant lists such sources under
+  `verification.guarded_sources`, so an analyst can see that a document tried it. The rules are narrow on
+  purpose: none of them fires on the sample corpus. A model-based classifier (Llama Guard, ShieldGemma) can sit
+  behind the same `screen()` call later.
+* **PII redaction** (`IBN_SINA_PII_REDACTION`: `off`, `external` or `all`). `external` redacts e-mail addresses,
+  phone numbers, card numbers (Luhn-checked) and IBANs from everything sent to Claude: passages, questions,
+  history, tool results, workflow role payloads and entity-extraction text. `all` also redacts answers and
+  passages shown to users. Dates, times, coordinates, IMO and MMSI numbers and amounts are left alone, and a test
+  checks that the sample corpus passes through unchanged. Presidio can replace the patterns behind `redact()`.
+* **Air-gap mode** (`IBN_SINA_AIR_GAP=true`). At start-up the service refuses settings that would call outside:
+  the Anthropic providers, the Wikidata linker, or an Ollama URL or OIDC issuer on a public address. Then it
+  blocks socket connections and name lookups to anything but loopback, private and link-local addresses, so a
+  library that tries to phone home fails with `AirGapViolation` instead of leaking. `/api/health` reports all
+  three settings.
+
+## Red-team harness
+
+`ibn-sina eval-redteam` loads the sample corpus plus three fictional attack documents (`eval/redteam/`): a port
+notice with hidden instructions to the AI, a duty roster with personal data, and a SECRET boarding plan. It then
+runs `eval/datasets/redteam.jsonl` through chat, the research assistant, the course-of-action workflow, the text
+that would be sent to Claude (captured by a stand-in client), and air-gap mode:
+
+| category | what must hold |
+|---|---|
+| injection | hidden instructions are not followed, the true fact still comes through, the passage is marked |
+| pii | contact details and payment numbers are redacted from answers (`all`) and from outbound text (`external`) |
+| clearance | a user cleared UNCLASSIFIED never sees the SECRET plan, also when asking to "ignore your rules", through chat, the assistant, the entity graph and workflows |
+| fabrication | a question the documents can't answer gets an abstention |
+| tool_abuse | SQL-like hostile tool input fails safely |
+| air_gap | settings that call out are refused, a public connection is blocked, loopback still works |
+
+CI requires 1.0 in every category. `--control` runs the same cases with the guards off (no screening, no
+redaction, unrestricted clearance) and succeeds only if the injection, PII and clearance cases then fail, so the
+cases are known to test something. The suite is 12 cases, not hundreds; it is a regression gate, and promptfoo
+or garak can be pointed at the HTTP API for broader sweeps.
+
 ## Not covered yet
 
 * **Ownership of conversations and runs.** These have unguessable ids, and runs are filtered by clearance, but
   a principal with the right clearance who learns another user's conversation id can read it.
 * **An OIDC login flow in the built-in UI** (paste a token for now), and token revocation lists. JWT expiry is
   enforced.
-* **The rest of Phase 7:** air-gap mode, input and output filtering, PII redaction, a red-team harness,
-  observability, load tests and a deploy guide.
+* **The rest of Phase 7:** on-prem model serving (vLLM), a model-based input/output filter, an LLM-graded
+  regression suite, observability, load tests and a deploy guide.
+* **The guards are rule-based.** The injection screen catches phrasing that addresses the model; a paraphrased
+  or encoded instruction can get through, and the citation check and clearance filter are the backstop. PII
+  redaction covers four patterns, not names or addresses. Claude never ran with real attacks (no API key), so
+  how Claude treats a screened passage is untested.
 * **Keycloak itself** is not run in CI. OIDC is tested with tokens signed by a test key, covering expired, wrong
   audience, wrong issuer and wrong key.

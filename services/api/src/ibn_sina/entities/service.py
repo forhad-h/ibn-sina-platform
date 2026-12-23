@@ -38,6 +38,7 @@ from ibn_sina.llm import LLM
 from ibn_sina.models import ScoredChunk, new_id
 from ibn_sina.rag.citations import resolve as resolve_citations
 from ibn_sina.security import current as current_principal
+from ibn_sina.security import guards
 from ibn_sina.store.base import Store
 
 log = logging.getLogger(__name__)
@@ -479,7 +480,10 @@ class EntityService:
         return cite
 
     def _cite(self, m: Mention, sentence: str | None = None) -> dict[str, Any]:
-        out: dict[str, Any] = {"sentence": sentence if sentence is not None else m.sentence, "source": m.source}
+        text = sentence if sentence is not None else m.sentence
+        if guards.injection_guard() and text:
+            text = guards.screen(text).text  # evidence is quoted to models too: no instructions in it
+        out: dict[str, Any] = {"sentence": text, "source": m.source}
         if m.document_id:
             title = m.document_title or self._title(m.document_id)
             out.update({"document_id": m.document_id, "document_title": title, "chunk_id": m.chunk_id,

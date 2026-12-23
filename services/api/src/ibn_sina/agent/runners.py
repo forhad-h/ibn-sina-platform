@@ -16,6 +16,7 @@ from typing import Any
 
 from ibn_sina.agent.tools import TOOL_SPECS, Toolbox, ToolError, ToolOutput
 from ibn_sina.llm import LLM
+from ibn_sina.security.guards import outbound
 
 log = logging.getLogger(__name__)
 Emit = Callable[[dict[str, Any]], None]
@@ -74,7 +75,8 @@ class ClaudeRunner:
         from jsonschema import Draft202012Validator
 
         validators = {t["name"]: Draft202012Validator(t["input_schema"]) for t in TOOL_SPECS}
-        messages: list[Any] = [*history, {"role": "user", "content": question}]
+        messages: list[Any] = [*({**h, "content": outbound(h["content"])} for h in history),
+                               {"role": "user", "content": outbound(question)}]
         model_id = self.name
         for _ in range(self.max_steps):
             try:
@@ -113,7 +115,7 @@ class ClaudeRunner:
                                                                             for e in errors)[:500]})
                     continue
                 out = call_tool(box, u.name, args, emit, tool_log, u.id)
-                results.append({"type": "tool_result", "tool_use_id": u.id, "content": out.text or "(empty)",
+                results.append({"type": "tool_result", "tool_use_id": u.id, "content": outbound(out.text) or "(empty)",
                                 **({"is_error": True} if out.error else {})})
             messages.append({"role": "user", "content": results})
         return "I stopped after the maximum number of tool calls without a final answer.", model_id

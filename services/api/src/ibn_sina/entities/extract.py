@@ -46,6 +46,7 @@ from ibn_sina.entities.rules import (
     units,
 )
 from ibn_sina.models import Chunk, Document, new_id
+from ibn_sina.security.guards import outbound
 
 log = logging.getLogger(__name__)
 
@@ -299,7 +300,7 @@ class AnthropicExtractor:
             model=self.model,
             max_tokens=self.max_tokens,
             system=EXTRACTION_SYSTEM,
-            messages=[{"role": "user", "content": f"<passage>\n{text}\n</passage>"}],
+            messages=[{"role": "user", "content": f"<passage>\n{outbound(text)}\n</passage>"}],
             output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA}},
             betas=[FALLBACK_BETA],
             fallbacks="default",
