@@ -217,6 +217,10 @@ jobs:
           curl -fsS http://localhost:8000/api/audit/verify | tee /tmp/audit.json
           grep -q '"ok":true' /tmp/audit.json
           docker compose exec -T api ibn-sina audit tail --limit 5
+      - name: Load test (150 analysts holding conversations at once against the compose stack)
+        run: |
+          docker compose exec -T api ibn-sina loadtest --url http://localhost:8000 --users 150 --duration 45 \
+            --ramp 15 --think 3 --processes 2 --output /tmp/loadtest.json --min-success 0.995 --max-p95-ms 2500
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher

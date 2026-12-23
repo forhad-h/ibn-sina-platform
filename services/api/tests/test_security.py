@@ -243,3 +243,13 @@ def test_clearance_from_keycloak_roles_and_web_sign_in_config():
     assert cfg["oidc"]["authorization_endpoint"] == "https://kc.example/realms/intel/protocol/openid-connect/auth"
     assert cfg["oidc"]["token_endpoint"].endswith("/token") and cfg["oidc"]["scope"] == "openid profile"
     assert Authenticator(memory_settings(), Policy()).web_config(memory_settings()) == {"mode": "none"}
+
+
+def test_concurrent_audit_appends_keep_one_valid_chain():
+    from concurrent.futures import ThreadPoolExecutor
+
+    log = AuditLog(MemoryAuditStore())
+    with ThreadPoolExecutor(16) as pool:
+        recs = list(pool.map(lambda i: log.record("ai.chat", f"c{i}"), range(200)))
+    assert sorted(r["seq"] for r in recs) == list(range(1, 201))  # every caller got its own committed record
+    assert log.verify() == {"ok": True, "records": 200, "head": log.records()[-1]["hash"]}

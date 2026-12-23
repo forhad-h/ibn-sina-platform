@@ -265,3 +265,16 @@ def test_revocations_in_postgres(pg):
     assert rl.remove("user:ana") and not rl.remove("user:ana")
     rl.add("user:ana", "admin", reason="again")  # re-revoking updates the entry
     assert rl.revoked(token_id=None, users=("ana",), issued_at=before).reason == "again"
+
+
+def test_group_committed_audit_in_postgres(pg):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ibn_sina.security.audit import AuditLog, PgAuditStore
+
+    log = AuditLog(PgAuditStore(pg.store.pool))
+    other = AuditLog(PgAuditStore(pg.store.pool))  # another process's log on the same table
+    with ThreadPoolExecutor(12) as pool:
+        list(pool.map(lambda i: (log if i % 2 else other).record("ai.chat", f"c{i}"), range(120)))
+    v = log.verify()
+    assert v["ok"] and v["records"] >= 120

@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Storage: "postgres" (pgvector + full-text) or "memory" (tests, demos, eval).
     store: Literal["postgres", "memory"] = "postgres"
     database_url: str = "postgresql://ibnsina:ibnsina@localhost:5432/ibnsina"
+    # Connections per API process; keep processes x pool size under Postgres' max_connections.
+    db_pool_size: int = Field(default=20, ge=2, le=500)
 
     # Embeddings: "hash" needs nothing (lexical-ish, good for tests), "fastembed" runs a local
     # ONNX model, "ollama" calls an Ollama server.

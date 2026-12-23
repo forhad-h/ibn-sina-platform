@@ -4,13 +4,18 @@ set here is the one the endpoint (and its thread pool) sees."""
 from __future__ import annotations
 
 import json
+import re
 import time
+
+from starlette.concurrency import run_in_threadpool
 
 from ibn_sina.security import Principal, set_current
 from ibn_sina.security.auth import AuthError
 from ibn_sina.security.policy import Policy
 
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
+# Endpoints that write their own, richer audit record (ai.chat, ai.agent): no second api.request record.
+SELF_AUDITED = re.compile(r"/api/(chat|agent|agent/stream)/?")
 
 
 class SecurityMiddleware:
@@ -30,23 +35,21 @@ class SecurityMiddleware:
         headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
         permission = Policy.permission_for(method, path)
         try:
-            principal = services.auth.authenticate(headers.get("authorization"))
+            # Token checks can hit the database (revocations): never on the event loop.
+            principal = await run_in_threadpool(services.auth.authenticate, headers.get("authorization"))
         except AuthError as exc:
             if permission == "public":
                 principal = Principal("anonymous", (), "UNCLASSIFIED", "none", frozenset())
             else:
-                token = set_current(Principal("unauthenticated", (), "UNCLASSIFIED", "none"))
-                try:
-                    services.audit.record("auth.denied", f"{method} {path}", "denied", {"reason": str(exc)})
-                finally:
-                    _reset(token)
+                await _audit(services, Principal("unauthenticated", (), "UNCLASSIFIED", "none"), "auth.denied",
+                             f"{method} {path}", "denied", {"reason": str(exc)})
                 return await _json(send, 401, {"detail": "authentication required"},
                                    [(b"www-authenticate", b'Bearer realm="ibn-sina"')])
         token = set_current(principal)
         try:
             if permission not in ("public", "authenticated") and not principal.can(permission):
-                services.audit.record("policy.denied", f"{method} {path}", "denied",
-                                      {"permission": permission})
+                await _audit(services, principal, "policy.denied", f"{method} {path}", "denied",
+                             {"permission": permission})
                 return await _json(send, 403, {"detail": f"your roles do not allow {permission}"})
             status = {"code": 500}
             started = time.perf_counter()
@@ -59,13 +62,27 @@ class SecurityMiddleware:
             try:
                 await self.app(scope, receive, capture)
             finally:
-                if method in MUTATING or path.endswith(("/file", "/html", "/markdown")):
-                    services.audit.record(
-                        "api.request", f"{method} {path}", "ok" if status["code"] < 400 else "error",
-                        {"status": status["code"], "permission": permission,
-                         "ms": int((time.perf_counter() - started) * 1000)})
+                if (method in MUTATING or path.endswith(("/file", "/html", "/markdown"))) \
+                        and not SELF_AUDITED.fullmatch(path):
+                    await _audit(services, principal, "api.request", f"{method} {path}",
+                                 "ok" if status["code"] < 400 else "error",
+                                 {"status": status["code"], "permission": permission,
+                                  "ms": int((time.perf_counter() - started) * 1000)})
         finally:
             _reset(token)
+
+
+async def _audit(services, principal: Principal, *args) -> None:
+    """Audit appends wait on the database (and on other processes' appends): run them off the event loop, as
+    the principal the record is about."""
+    def write():
+        token = set_current(principal)
+        try:
+            services.audit.record(*args)
+        finally:
+            _reset(token)
+
+    await run_in_threadpool(write)
 
 
 def _reset(token) -> None:

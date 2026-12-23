@@ -112,8 +112,9 @@ or build the new image, `docker compose ... up -d`, and check `/api/health`.
 
 Several API containers can share one database behind a load balancer:
 
-* run the briefing scheduler in exactly one of them (`IBN_SINA_SCHEDULER_ENABLED=true` there, `false`
-  elsewhere);
+* the briefing scheduler may run in all of them: the store hands each due occurrence to one process;
+* `WEB_CONCURRENCY` sets the worker processes per container (two in the compose file), and each keeps
+  `IBN_SINA_DB_POOL_SIZE` database connections (20 by default): keep the total under Postgres' `max_connections`;
 * the audit log takes a Postgres advisory lock for each record, so the chain stays in one order;
 * a token revocation reaches the other processes within five seconds (their cache);
 * streamed answers and analyses keep their connection to the process that started them, so the load balancer
@@ -122,6 +123,7 @@ Several API containers can share one database behind a load balancer:
 
 ## Not covered yet
 
-* A load test at the scale the roadmap names (1,000 concurrent analyst conversations).
+* A measured load test at 1,000 concurrent conversations on production-sized hardware: docs/load-test.md has the
+  tool, results up to 1,000 on a 4-core sandbox, and a sizing estimate.
 * Kubernetes manifests or a Helm chart; the compose overlay is the reference deployment.
 * The shared OpenTelemetry Collector stack, which bayt-al-hikma will provide (al-Idrisi Plan 07).

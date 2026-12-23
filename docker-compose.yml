@@ -32,6 +32,8 @@ services:
       IBN_SINA_OLLAMA_URL: ${IBN_SINA_OLLAMA_URL:-http://ollama:11434}
       # Generate scheduled briefings from this process (one API container; see docs/phase-4.md).
       IBN_SINA_SCHEDULER_ENABLED: ${IBN_SINA_SCHEDULER_ENABLED:-true}
+      # API worker processes (uvicorn reads WEB_CONCURRENCY); each keeps IBN_SINA_DB_POOL_SIZE connections.
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
       # Traces and metrics to an OpenTelemetry Collector (docs/observability.md); empty: nothing is exported.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     ports:
