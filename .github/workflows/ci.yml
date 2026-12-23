@@ -111,6 +111,14 @@ jobs:
           ibn-sina eval-workflows --output workflow-eval-report.json \
             --min-completion 1.0 --min-grounding 1.0 --min-coa-recall 0.9 --min-coa-restraint 1.0 \
             --min-fact-recall 0.9 --min-critic-recall 1.0 --min-publish 1.0
+      - name: Red-team gate (injection, clearance, PII, fabrication, tool abuse, air gap)
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: |
+          ibn-sina eval-redteam --output redteam-report.json --min-overall 1.0
+          ibn-sina eval-redteam --control
       - name: Shared contracts still match the pinned bayt-al-hikma release
         working-directory: .
         run: python scripts/check_shared_spec.py
@@ -128,6 +136,7 @@ jobs:
             anomaly-eval-report.json
             holdout-anomaly-eval-report.json
             workflow-eval-report.json
+            redteam-report.json
 
   docker:
     runs-on: ubuntu-latest

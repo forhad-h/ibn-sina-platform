@@ -59,6 +59,14 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
                    writer: BriefingWriter | None = None, pdf: bool | None = None,
                    entity_extractor: EntityExtractor | None = None, agent_runner: Any | None = None,
                    workflow_roles: Any | None = None) -> Services:
+    from ibn_sina.security import guards
+
+    if settings.air_gap:
+        problems = guards.check_settings(settings)
+        if problems:
+            raise ValueError("air-gap mode: " + "; ".join(problems))
+        guards.enforce()
+    guards.configure(settings.pii_redaction, settings.injection_guard)
     embedder = embedder or build_embedder(settings)
     store = store or build_store(settings)
     if check_schema:

@@ -735,14 +735,14 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 **Goal**: Production-grade, defense-deployable
 
 - [ ] On-premises LLM support (vLLM serving Llama 3.3 70B)
-- [ ] Air-gap mode (no external API calls)
-- [ ] Llama Guard / ShieldGemma input-output filtering
-- [ ] Presidio PII redaction on inputs and outputs
+- [x] Air-gap mode (no external API calls: settings that call out are refused, connections to public addresses are blocked)
+- [ ] Llama Guard / ShieldGemma input-output filtering (a rule-based prompt-injection screen of retrieved text is in; a model-based filter is not)
+- [x] PII redaction on text sent to external models, and optionally on answers (pattern-based: e-mail, phone, card, IBAN; Presidio can replace it)
 - [x] Hash-chained audit log for every AI action (append-only in Postgres, verifiable; format proposed for the shared package)
 - [x] Policy enforcement (roles to permissions for every route and every assistant tool; OPA or Cerbos can replace the in-process table)
 - [x] Authentication (API tokens, or OIDC bearer tokens with Keycloak realm roles) and clearance filtering of documents, entities, briefings and workflows
 - [ ] RAGAS / DeepEval regression suite in CI
-- [ ] Red-team harness (promptfoo jailbreak tests)
+- [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [ ] OpenLLMetry observability
 - [ ] Load test (1K concurrent analyst conversations)
 - [ ] Documentation, ADRs, deploy guide

@@ -38,6 +38,7 @@ class Source:
     entity_id: str | None = None
     event_id: str | None = None
     feed_record_id: str | None = None
+    guarded: bool = False  # instruction-like text was cut out of it by the injection guard
 
     def to_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items() if v is not None}
@@ -196,6 +197,7 @@ class Toolbox:
             n = self._add(("chunk", p.chunk.id), kind="passage", title=p.document_title + (f", page {page}" if page
                                                                                              else ""),
                           text=_tidy(p.chunk.content), chunk_id=p.chunk.id,
+                          guarded=bool(p.scores.get("injection_removed")),
                           document_id=p.chunk.document_id, page=page)
             ns.append(n)
             lines.append(f"[{n}] {self.sources[n - 1].title}\n{self.sources[n - 1].text}")

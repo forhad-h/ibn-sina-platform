@@ -83,7 +83,28 @@ class HybridRetriever:
         fused = rrf_fuse(lists, k=self.rrf_k)
         if self.reranker is not None:
             fused = self.reranker.rerank(query, fused[: max(top_k * 3, 15)])
-        return fused[:top_k]
+        return [_guard(p) for p in fused[:top_k]]
+
+
+def _guard(p: ScoredChunk) -> ScoredChunk:
+    """Passages leave retrieval screened for instructions (and redacted when PII redaction is "all")."""
+    from dataclasses import replace
+
+    from ibn_sina.security import guards
+
+    content = p.chunk.content
+    removed: list[str] = []
+    if guards.injection_guard():
+        result = guards.screen(content)
+        content, removed = result.text, result.removed
+    if guards.pii_mode() == "all":
+        content = guards.redact(content)[0]
+    if content == p.chunk.content:
+        return p
+    scores = dict(p.scores)
+    if removed:
+        scores["injection_removed"] = float(len(removed))
+    return replace(p, chunk=replace(p.chunk, content=content), scores=scores)
 
 
 def build_reranker(settings: Settings) -> Reranker | None:

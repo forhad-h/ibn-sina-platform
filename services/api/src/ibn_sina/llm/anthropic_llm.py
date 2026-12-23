@@ -14,6 +14,7 @@ from typing import Any
 from ibn_sina.llm import Generation
 from ibn_sina.models import ChatTurn, ScoredChunk
 from ibn_sina.rag.prompt import ANTHROPIC_SYSTEM_PROMPT, passage_label
+from ibn_sina.security.guards import outbound
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -37,13 +38,13 @@ class AnthropicLLM:
         content: list[dict[str, Any]] = [
             {
                 "type": "document",
-                "source": {"type": "text", "media_type": "text/plain", "data": p.chunk.content},
+                "source": {"type": "text", "media_type": "text/plain", "data": outbound(p.chunk.content)},
                 "title": passage_label(i, p),
                 "citations": {"enabled": True},
             }
             for i, p in enumerate(passages, start=1)
         ]
-        content.append({"type": "text", "text": question})
+        content.append({"type": "text", "text": outbound(question)})
         messages.append({"role": "user", "content": content})
         return messages
 
