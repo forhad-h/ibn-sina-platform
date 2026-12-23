@@ -393,3 +393,25 @@ def _brief(findings):
 
 def _src(sources):
     return [{"n": s["n"], "kind": s["kind"], "title": s["title"], "text": s["text"]} for s in sources]
+
+
+class LocalRoles(ClaudeRoles):
+    """The model-backed roles on a local model: same prompts and JSON schemas, sent as an OpenAI-compatible
+    request with ``response_format`` (vLLM's guided decoding keeps the output inside the schema)."""
+
+    def __init__(self, entities, client: Any) -> None:  # noqa: D107 - no Anthropic client here
+        self._client = client
+        self.name = client.name
+        self.offline = OfflineRoles(entities)
+
+    def _ask(self, role: str, payload: dict[str, Any], schema_key: str) -> dict[str, Any]:
+        out = self._client.chat(
+            [{"role": "system", "content": PROMPTS[role]},
+             {"role": "user", "content": outbound(json.dumps(payload, ensure_ascii=False, default=str))}],
+            schema=(schema_key, SCHEMAS[schema_key]))
+        if out["finish_reason"] == "length":
+            raise RuntimeError(f"the {role} model call stopped at the output limit")
+        text = (out["message"].get("content") or "").strip()
+        if text.startswith("```"):  # some servers wrap JSON in a fence even with a schema
+            text = text.strip("`").removeprefix("json").strip()
+        return json.loads(text)

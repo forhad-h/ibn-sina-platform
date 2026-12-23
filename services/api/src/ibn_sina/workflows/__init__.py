@@ -45,7 +45,12 @@ def build_workflow_store(store) -> WorkflowStore:
 def build_roles(settings, entities):
     kind = settings.workflow_roles
     if kind == "auto":
-        kind = "anthropic" if settings.llm_provider == "anthropic" else "rules"
+        kind = {"anthropic": "anthropic", "vllm": "local"}.get(settings.llm_provider, "rules")
+    if kind == "local":
+        from ibn_sina.llm.openai_compat import local_client
+        from ibn_sina.workflows.roles import LocalRoles
+
+        return LocalRoles(entities, local_client(settings))
     if kind == "anthropic":
         return ClaudeRoles(entities, settings.anthropic_model, settings.anthropic_effort, settings.anthropic_max_tokens)
     return OfflineRoles(entities)

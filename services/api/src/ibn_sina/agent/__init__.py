@@ -121,7 +121,12 @@ class ResearchAgent:
 def build_runner(settings: Any, llm: Any) -> Any:
     kind = settings.agent_runner
     if kind == "auto":
-        kind = "anthropic" if settings.llm_provider == "anthropic" else "planner"
+        kind = {"anthropic": "anthropic", "vllm": "local"}.get(settings.llm_provider, "planner")
+    if kind == "local":
+        from ibn_sina.agent.runners import LocalToolRunner
+        from ibn_sina.llm.openai_compat import local_client
+
+        return LocalToolRunner(local_client(settings), settings.agent_max_steps)
     if kind == "anthropic":
         return ClaudeRunner(settings.anthropic_model, settings.anthropic_effort, settings.anthropic_max_tokens,
                             settings.agent_max_steps)
