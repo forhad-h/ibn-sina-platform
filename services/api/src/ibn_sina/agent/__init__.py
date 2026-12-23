@@ -62,6 +62,7 @@ class ResearchAgent:
         self.runner, self.top_k, self.history_turns = runner, top_k, history_turns
         self.anomalies = anomalies
         self.audit = None
+        self.safety = None  # a SafetyCheck, set by build_services
 
     def run(self, question: str, conversation_id: str | None = None, persist: bool = True,
             emit: Emit | None = None) -> AgentResult:
@@ -85,6 +86,12 @@ class ResearchAgent:
             # Earlier answers go back without their [n] markers: those numbers belonged to earlier runs.
             history = [{"role": m.role, "content": re.sub(r"\[\d+\]", "", m.content)} for m in turns]
         emit({"type": "start", "conversation_id": conversation_id, "runner": self.runner.name})
+        safety: dict[str, Any] = {}
+        if self.safety is not None and self.safety.enabled:
+            verdict = self.safety.check_input(question)
+            safety["input"] = verdict.to_dict()
+            if not verdict.safe:
+                return self._refuse(question, conversation_id, persist, emit, started, verdict, "input")
 
         box = Toolbox(self.store, self.retriever, self.entities, self.positions, self.top_k, self.anomalies)
         tool_log: list[dict[str, Any]] = []
@@ -103,6 +110,16 @@ class ResearchAgent:
 
         text = shown(text)
         report["guarded_sources"] = [s.n for s in box.sources if s.guarded]
+        if self.safety is not None and self.safety.enabled:
+            verdict = self.safety.check_output(question, text)
+            safety["output"] = verdict.to_dict()
+            if not verdict.safe:
+                from ibn_sina.security.safety import WITHHELD
+
+                self._record_block("output", conversation_id, verdict)
+                text, report["cited"], report["verified"] = WITHHELD.format(why=verdict.why), [], False
+        if safety:
+            report["safety"] = safety
         cited = report["cited"]
         latency_ms = int((time.perf_counter() - started) * 1000)
         result = AgentResult(text=text, sources=box.sources, steps=tool_log, verification=report,
@@ -125,6 +142,30 @@ class ResearchAgent:
             )
         emit({"type": "answer", **result.to_dict()})
         return result
+
+    def _refuse(self, question, conversation_id, persist, emit, started, verdict, stage) -> AgentResult:
+        from ibn_sina.security.safety import REFUSAL
+
+        self._record_block(stage, conversation_id, verdict)
+        text = REFUSAL.format(why=verdict.why)
+        result = AgentResult(text=text, sources=[], steps=[], model_id=verdict.classifier,
+                             verification={"verified": False, "abstained": True, "cited": [],
+                                           "safety": {stage: verdict.to_dict()}},
+                             latency_ms=int((time.perf_counter() - started) * 1000), conversation_id=conversation_id)
+        if persist and conversation_id:
+            self.store.add_message(conversation_id, "user", question)
+            result.message_id = self.store.add_message(conversation_id, "assistant", text, citations=[],
+                                                       model_id=verdict.classifier)
+        emit({"type": "answer", **result.to_dict()})
+        return result
+
+    def _record_block(self, stage, target, verdict) -> None:
+        from ibn_sina import telemetry
+
+        if self.audit is not None:
+            self.audit.record("safety.blocked", target, "blocked", {"stage": stage, **verdict.to_dict()})
+        telemetry.count("ibn_sina.safety.blocked", "Requests or answers blocked by the safety check",
+                        {"ibn_sina.safety.stage": stage})
 
 
 def build_runner(settings: Any, llm: Any) -> Any:

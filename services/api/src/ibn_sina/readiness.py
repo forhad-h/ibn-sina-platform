@@ -61,6 +61,10 @@ def check(settings, env: dict | None = None) -> list[Finding]:
         warn("IBN_SINA_PII_REDACTION", "text sent to the Anthropic API is not redacted; consider 'external'")
     if settings.llm_provider == "extractive":
         warn("IBN_SINA_LLM_PROVIDER", "answers are extractive (no model); set anthropic or vllm for written answers")
+    if settings.safety_model == "off":
+        warn("IBN_SINA_SAFETY_MODEL", "no model-based safety check of requests and answers (rule-based guards only)")
+    elif settings.safety_fail == "open":
+        warn("IBN_SINA_SAFETY_FAIL", "requests go through unchecked when the safety classifier is down")
     if not (env.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "").strip():
         warn("OTEL_EXPORTER_OTLP_ENDPOINT", "no telemetry is exported")
     if settings.air_gap:

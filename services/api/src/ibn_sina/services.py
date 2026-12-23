@@ -49,6 +49,7 @@ class Services:
     policy: Policy
     auth: Authenticator
     audit: AuditLog
+    safety: Any = None
 
     def close(self) -> None:
         self.store.close()
@@ -110,6 +111,10 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
     briefings.audit = audit
     pipeline = RagPipeline(store, retriever, llm, settings.top_k, settings.history_turns)
     pipeline.audit = audit
+    from ibn_sina.security.safety import build_safety
+
+    safety = build_safety(settings)
+    pipeline.safety = agent.safety = workflows.safety = safety
     return Services(
         settings=settings, store=store, embedder=embedder, reranker=reranker, llm=llm,
         ingestor=ingestor,
@@ -124,6 +129,7 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
         policy=policy,
         auth=_authenticator(settings, policy, revocations),
         audit=audit,
+        safety=safety,
     )
 
 

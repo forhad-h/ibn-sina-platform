@@ -90,6 +90,7 @@ class ChatResponse(BaseModel):
     model_id: str
     latency_ms: int
     token_usage: dict[str, Any] = {}
+    safety: dict[str, Any] | None = None
 
     @classmethod
     def of(cls, a: Answer) -> ChatResponse:
@@ -102,7 +103,7 @@ class ChatResponse(BaseModel):
                            score=round(p.score, 6), scores=p.scores, content=p.chunk.content)
                 for i, p in enumerate(a.passages, start=1)
             ],
-            model_id=a.model_id, latency_ms=a.latency_ms, token_usage=a.token_usage or {},
+            model_id=a.model_id, latency_ms=a.latency_ms, token_usage=a.token_usage or {}, safety=a.safety,
         )
 
 

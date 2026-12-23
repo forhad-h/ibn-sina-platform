@@ -88,6 +88,7 @@ class Answer:
     token_usage: dict[str, Any] = field(default_factory=dict)
     conversation_id: str | None = None
     message_id: str | None = None
+    safety: dict[str, Any] | None = None  # the model safety check's verdicts, when one ran
 
 
 @dataclass

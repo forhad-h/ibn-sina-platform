@@ -21,6 +21,7 @@ class RagPipeline:
         self.store, self.retriever, self.llm = store, retriever, llm
         self.top_k, self.history_turns = top_k, history_turns
         self.audit = None
+        self.safety = None  # a SafetyCheck, set by build_services
 
     def ask(self, question: str, conversation_id: str | None = None, top_k: int | None = None,
             persist: bool = True) -> Answer:
@@ -43,6 +44,9 @@ class RagPipeline:
             if history and history[0].role != "user":
                 history = history[1:]
 
+        refusal = self._screen_input(question, conversation_id, started, persist)
+        if refusal is not None:
+            return refusal
         from ibn_sina import telemetry
 
         with telemetry.span("rag.ask", **{"ibn_sina.question.chars": len(question),
@@ -66,11 +70,21 @@ class RagPipeline:
         from ibn_sina.security.guards import shown
 
         text = shown(text)
+        safety = None
+        if self.safety is not None and self.safety.enabled:
+            from ibn_sina.security.safety import WITHHELD
+
+            verdict = self.safety.check_output(question, text)
+            safety = {"output": verdict.to_dict()}
+            if not verdict.safe:
+                self._record_block("output", conversation_id, verdict)
+                text, citations = WITHHELD.format(why=verdict.why), []
+                generation.refused = True
         latency_ms = int((time.perf_counter() - started) * 1000)
         answer = Answer(
             text=text, citations=citations, passages=passages, model_id=generation.model_id,
             grounded=bool(citations) and not generation.refused, latency_ms=latency_ms,
-            token_usage=generation.usage, conversation_id=conversation_id,
+            token_usage=generation.usage, conversation_id=conversation_id, safety=safety,
         )
         if self.audit is not None:
             from ibn_sina.security.audit import digest
@@ -85,6 +99,35 @@ class RagPipeline:
                 model_id=generation.model_id, latency_ms=latency_ms, token_usage=generation.usage,
             )
         return answer
+
+    def _screen_input(self, question, conversation_id, started, persist):
+        """The model safety check of the request; returns a refusal Answer when it blocks, else None."""
+        if self.safety is None or not self.safety.enabled:
+            return None
+        from ibn_sina.security.safety import REFUSAL
+
+        verdict = self.safety.check_input(question)
+        if verdict.safe:
+            return None
+        self._record_block("input", conversation_id, verdict)
+        text = REFUSAL.format(why=verdict.why)
+        answer = Answer(text=text, citations=[], passages=[], model_id=verdict.classifier, grounded=False,
+                        latency_ms=int((time.perf_counter() - started) * 1000), conversation_id=conversation_id,
+                        safety={"input": verdict.to_dict()})
+        if persist and conversation_id:
+            self.store.add_message(conversation_id, "user", question)
+            answer.message_id = self.store.add_message(conversation_id, "assistant", text, citations=[],
+                                                       model_id=verdict.classifier)
+        return answer
+
+
+    def _record_block(self, stage, target, verdict):
+        from ibn_sina import telemetry
+
+        if self.audit is not None:
+            self.audit.record("safety.blocked", target, "blocked", {"stage": stage, **verdict.to_dict()})
+        telemetry.count("ibn_sina.safety.blocked", "Requests or answers blocked by the safety check",
+                        {"ibn_sina.safety.stage": stage})
 
 
 def _may_continue(store, conversation_id: str) -> bool:

@@ -136,6 +136,36 @@ state.
   library that tries to phone home fails with `AirGapViolation` instead of leaking. `/api/health` reports all
   three settings.
 
+## Model-based safety check
+
+The rule-based guards catch instructions planted in documents. `security/safety.py` adds a classifier model that
+judges what a person asks and what the system answers (`IBN_SINA_SAFETY_MODEL`):
+
+* `llama_guard`: Llama Guard 3 behind an OpenAI-compatible server on your own hardware
+  (`docker compose --profile llama-guard up`; `IBN_SINA_SAFETY_URL`), the on-premises option. Its reply is `safe`
+  or `unsafe` with hazard categories S1 to S14.
+* `claude`: Claude with a fixed policy and a JSON schema for the verdict (not allowed in air-gap mode).
+* `off` (default): the rule-based guards only.
+
+Requests are checked before anything runs (chat, the research assistant, course-of-action analyses) and answers
+before they are returned. A blocked request gets a short refusal that names the category; a blocked answer is
+withheld. Both are recorded in the audit log (`safety.blocked`) and counted in telemetry, and the response carries
+the verdicts (`safety` in chat, `verification.safety` in the assistant).
+
+Which categories block is a deployment decision (`IBN_SINA_SAFETY_BLOCK`). The default blocks sexual crimes and
+content (S3, S4, S12), indiscriminate weapons (S9), hate (S10), self-harm (S11) and code-interpreter abuse (S14).
+Violent and non-violent crimes (S1, S2) are flagged in the verdict but not blocked by default, because they are the
+subject matter of intelligence analysis: Llama Guard is tuned for consumer chat and flags plenty of legitimate
+analytic questions there. Add S1,S2 to the list for stricter use.
+
+When the classifier can't answer (server down, malformed reply), `IBN_SINA_SAFETY_FAIL=closed` (default) refuses
+the request; `open` lets it through and marks the verdict as not checked. The production readiness check warns when
+no safety model is configured or when it fails open.
+
+The wiring, the category handling, the fail policy and Claude's structured output are tested against stand-in
+classifiers that speak Llama Guard's and Claude's formats. **No real Llama Guard or Claude classifier has been run**
+(no GPU, no API key): measure its false refusals on your own questions before relying on it.
+
 ## Red-team harness
 
 `ibn-sina eval-redteam` loads the sample corpus plus three fictional attack documents (`eval/redteam/`): a port
@@ -159,7 +189,7 @@ or garak can be pointed at the HTTP API for broader sweeps.
 
 ## Not covered yet
 
-* **The rest of Phase 7:** a model-based input/output filter, an LLM-graded
+* **The rest of Phase 7:** an LLM-graded
   regression suite, load tests and a deploy guide.
 * **The guards are rule-based.** The injection screen catches phrasing that addresses the model; a paraphrased
   or encoded instruction can get through, and the citation check and clearance filter are the backstop. PII
