@@ -265,3 +265,45 @@ def test_revocations_in_postgres(pg):
     assert rl.remove("user:ana") and not rl.remove("user:ana")
     rl.add("user:ana", "admin", reason="again")  # re-revoking updates the entry
     assert rl.revoked(token_id=None, users=("ana",), issued_at=before).reason == "again"
+
+
+def test_group_committed_audit_in_postgres(pg):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ibn_sina.security.audit import AuditLog, PgAuditStore
+
+    log = AuditLog(PgAuditStore(pg.store.pool))
+    other = AuditLog(PgAuditStore(pg.store.pool))  # another process's log on the same table
+    with ThreadPoolExecutor(12) as pool:
+        list(pool.map(lambda i: (log if i % 2 else other).record("ai.chat", f"c{i}"), range(120)))
+    v = log.verify()
+    assert v["ok"] and v["records"] >= 120
+
+
+def test_several_processes_can_create_the_schema_at_once():
+    """API worker processes start together on an empty database: schema creation must not race."""
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlsplit, urlunsplit
+
+    import psycopg
+
+    from ibn_sina.store.postgres import PgStore
+
+    parts = urlsplit(URL)
+    fresh = urlunsplit(parts._replace(path="/ibnsina_concurrent_start"))
+    for _ in range(3):
+        with psycopg.connect(URL, autocommit=True) as conn:
+            conn.execute("DROP DATABASE IF EXISTS ibnsina_concurrent_start WITH (FORCE)")
+            conn.execute("CREATE DATABASE ibnsina_concurrent_start")
+
+        def start(_):
+            store = PgStore(fresh, max_size=2)
+            try:
+                store.init("hash-512", 512)
+            finally:
+                store.close()
+
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(start, range(6)))  # raises if any start failed
+    with psycopg.connect(URL, autocommit=True) as conn:
+        conn.execute("DROP DATABASE IF EXISTS ibnsina_concurrent_start WITH (FORCE)")

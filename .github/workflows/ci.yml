@@ -217,6 +217,10 @@ jobs:
           curl -fsS http://localhost:8000/api/audit/verify | tee /tmp/audit.json
           grep -q '"ok":true' /tmp/audit.json
           docker compose exec -T api ibn-sina audit tail --limit 5
+      - name: Load test (150 analysts holding conversations at once against the compose stack)
+        run: |
+          docker compose exec -T api ibn-sina loadtest --url http://localhost:8000 --users 150 --duration 45 \
+            --ramp 15 --think 3 --processes 2 --output /tmp/loadtest.json --min-success 0.995 --max-p95-ms 2500
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher
@@ -246,18 +250,20 @@ jobs:
           IBN_SINA_OIDC_ISSUER=https://sso.example.org/realms/intel
           IBN_SINA_SIGNING_KEY_FILE=/tmp/prod/signing.p12
           IBN_SINA_BRIEFING_SIGNING_PASSWORD=ci-signing
+          IBN_SINA_HTTPS_PORT=8443
+          IBN_SINA_HTTP_PORT=8081
           ENV
           sed -i 's/^ *//' /tmp/prod/prod.env
           compose="docker compose -f docker-compose.yml -f deploy/compose.prod.yml --env-file /tmp/prod/prod.env"
           $compose config -q
           $compose run --rm api ibn-sina check-config
           $compose up -d --wait
-          curl -fsSk https://localhost/api/health | tee /tmp/prod-health.json
+          curl -fsSk https://localhost:8443/api/health | tee /tmp/prod-health.json
           grep -q '"environment":"production"' /tmp/prod-health.json
           grep -q '"auth":"oidc"' /tmp/prod-health.json
-          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost/api/documents)" = 401
-          curl -fsSk https://localhost/api/auth/config | grep -q '"client_id":"ibn-sina-web"'
-          curl -sk -D - -o /dev/null https://localhost/ | grep -qi 'strict-transport-security'
+          test "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:8443/api/documents)" = 401
+          curl -fsSk https://localhost:8443/api/auth/config | grep -q '"client_id":"ibn-sina-web"'
+          curl -sk -D - -o /dev/null https://localhost:8443/ | grep -qi 'strict-transport-security'
           ! nc -z localhost 5432  # the database is not exposed
           ! nc -z localhost 8000  # nor the API: only the proxy
           $compose logs api | tail -20

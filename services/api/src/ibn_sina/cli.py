@@ -525,6 +525,32 @@ def cmd_eval_workflows(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_loadtest(args: argparse.Namespace) -> int:
+    from ibn_sina.loadtest import questions_from, run_parallel
+
+    print(f"{args.users} analysts for {args.duration:.0f} s (ramp {args.ramp:.0f} s, think ~{args.think:.1f} s) "
+          f"against {args.url}")
+    report = run_parallel(args.processes, url=args.url, users=args.users, duration=args.duration, ramp=args.ramp,
+                          think=args.think, token=args.token,
+                          questions=questions_from(args.questions) if args.questions else None,
+                          agent_share=args.agent_share, timeout=args.timeout)
+    d = report.to_dict()
+    print(f"\n{d['requests']} requests, {d['errors']} errors ({d['success_rate']:.2%} ok), {d['rps']} req/s, "
+          f"{d['conversations']} conversations")
+    print("latency ms: " + ", ".join(f"{k} {v}" for k, v in d["latency_ms"].items()))
+    for kind, st in d["by_kind"].items():
+        print(f"  {kind:16s} n={st['count']:<6} err={st['errors']:<4} p50={st['p50']:<8} p95={st['p95']:<8} "
+              f"p99={st['p99']}")
+    for e in d["error_examples"]:
+        print(f"  error: {e}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(d, indent=2))
+    failures = report.failures(args.min_success, args.max_p95_ms, args.min_rps)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def cmd_check_config(args: argparse.Namespace) -> int:
     from ibn_sina import readiness
 
@@ -754,6 +780,23 @@ def build_parser() -> argparse.ArgumentParser:
     for name in WORKFLOW_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_workflows)
+
+    p = sub.add_parser("loadtest", help="many analysts holding conversations at once against a running service")
+    p.add_argument("--url", default="http://localhost:8000")
+    p.add_argument("--users", type=int, default=100, help="conversations in progress at the same time")
+    p.add_argument("--duration", type=float, default=60, help="seconds at full load, after the ramp")
+    p.add_argument("--processes", type=int, default=1, help="load-generator processes (about 250 analysts each)")
+    p.add_argument("--ramp", type=float, default=10, help="seconds over which the analysts start")
+    p.add_argument("--think", type=float, default=3.0, help="average pause between steps, seconds")
+    p.add_argument("--agent-share", type=float, default=0.1, help="share of follow-ups sent to the assistant")
+    p.add_argument("--timeout", type=float, default=60)
+    p.add_argument("--token", help="bearer token (when sign-in is on)")
+    p.add_argument("--questions", help="a JSONL dataset whose questions open the conversations")
+    p.add_argument("--output", help="write the report as JSON")
+    p.add_argument("--min-success", type=float, default=None)
+    p.add_argument("--max-p95-ms", type=float, default=None)
+    p.add_argument("--min-rps", type=float, default=None)
+    p.set_defaults(func=cmd_loadtest)
 
     p = sub.add_parser("check-config", help="list settings that are not fit for a production deployment")
     p.set_defaults(func=cmd_check_config)

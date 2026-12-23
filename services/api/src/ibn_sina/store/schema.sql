@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS conversations_user ON conversations (user_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS eval_runs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -40,6 +40,9 @@ class AuditStore(Protocol):
     def append(self, build) -> dict[str, Any]:
         """``build(seq, prev_hash)`` returns the record body; appended atomically with the chain."""
 
+    def append_many(self, builds: list) -> list[dict[str, Any]]:
+        """Several records in one atomic append, chained in order."""
+
     def records(self, after: int = 0, limit: int = 1000) -> list[dict[str, Any]]: ...
 
 
@@ -49,12 +52,18 @@ class MemoryAuditStore:
         self._lock = threading.Lock()
 
     def append(self, build):
+        return self.append_many([build])[0]
+
+    def append_many(self, builds):
         with self._lock:
-            prev = self._records[-1]["hash"] if self._records else GENESIS
-            rec = build(len(self._records) + 1, prev)
-            rec["hash"] = record_hash(rec)
-            self._records.append(rec)
-            return dict(rec)
+            out = []
+            for build in builds:
+                prev = self._records[-1]["hash"] if self._records else GENESIS
+                rec = build(len(self._records) + 1, prev)
+                rec["hash"] = record_hash(rec)
+                self._records.append(rec)
+                out.append(dict(rec))
+            return out
 
     def records(self, after=0, limit=1000):
         with self._lock:
@@ -68,18 +77,28 @@ class PgAuditStore:
         self._pool = pool
 
     def append(self, build):
+        return self.append_many([build])[0]
+
+    def append_many(self, builds):
         from psycopg.types.json import Jsonb
 
+        out = []
         with self._pool.connection() as conn, conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (self.LOCK,))
             last = conn.execute("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
-            rec = build((last["seq"] + 1) if last else 1, last["hash"] if last else GENESIS)
-            rec["hash"] = record_hash(rec)
-            conn.execute("INSERT INTO audit_log (seq, at, actor, action, record, hash, prev_hash) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                         (rec["seq"], rec["at"], rec["actor"]["user"], rec["action"], Jsonb(rec), rec["hash"],
-                          rec["prev"]))
-        return rec
+            seq, prev = ((last["seq"], last["hash"]) if last else (0, GENESIS))
+            for build in builds:
+                seq += 1
+                rec = build(seq, prev)
+                rec["hash"] = record_hash(rec)
+                out.append(rec)
+                prev = rec["hash"]
+            with conn.cursor() as cur:
+                cur.executemany("INSERT INTO audit_log (seq, at, actor, action, record, hash, prev_hash) "
+                                "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                                [(r["seq"], r["at"], r["actor"]["user"], r["action"], Jsonb(r), r["hash"], r["prev"])
+                                 for r in out])
+        return out
 
     def records(self, after=0, limit=1000):
         with self._pool.connection() as conn:
@@ -88,9 +107,23 @@ class PgAuditStore:
         return [r["record"] for r in rows]
 
 
+class _Pending:
+    __slots__ = ("build", "record", "error", "done")
+
+    def __init__(self, build) -> None:
+        self.build, self.record, self.error, self.done = build, None, None, False
+
+
 class AuditLog:
+    """Appends are group-committed: while one append holds the chain, the records that arrive meanwhile wait and
+    then go in together in a single transaction. Every caller still returns only after its own record is
+    committed, so nothing is lost on a crash, but many requests share one lock and one round trip."""
+
     def __init__(self, store: AuditStore) -> None:
         self.store = store
+        self._queue: list[_Pending] = []
+        self._queue_lock = threading.Lock()
+        self._write_lock = threading.Lock()
 
     def record(self, action: str, target: str | None = None, outcome: str = "ok",
                details: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -102,7 +135,25 @@ class AuditLog:
             return {"seq": seq, "at": at, "actor": actor, "action": action, "target": target, "outcome": outcome,
                     "details": json.loads(canonical(details or {})), "prev": prev}
 
-        return self.store.append(build)
+        item = _Pending(build)
+        with self._queue_lock:
+            self._queue.append(item)
+        with self._write_lock:
+            if not item.done:
+                with self._queue_lock:
+                    batch, self._queue = self._queue, []
+                try:
+                    records = self.store.append_many([b.build for b in batch])
+                    for b, rec in zip(batch, records, strict=True):
+                        b.record = rec
+                except Exception as exc:  # every caller in the batch sees the failure
+                    for b in batch:
+                        b.error = exc
+                for b in batch:
+                    b.done = True
+        if item.error is not None:
+            raise item.error
+        return item.record
 
     def records(self, after: int = 0, limit: int = 1000) -> list[dict[str, Any]]:
         return self.store.records(after, limit)

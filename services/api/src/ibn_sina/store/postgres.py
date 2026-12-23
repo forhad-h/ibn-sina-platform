@@ -55,8 +55,14 @@ class PgStore:
     def __init__(self, dsn: str, min_size: int = 1, max_size: int = 10) -> None:
         self._dsn = dsn
         # The vector type has to exist before connections register the adapter.
+        # Several worker processes start at once: CREATE EXTENSION IF NOT EXISTS is not safe concurrently, so take
+        # the same lock as init() for it.
         with psycopg.connect(dsn, autocommit=True) as conn:
-            conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            conn.execute("SELECT pg_advisory_lock(424242)")
+            try:
+                conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+            finally:
+                conn.execute("SELECT pg_advisory_unlock(424242)")
         self._pool = ConnectionPool(
             dsn, min_size=min_size, max_size=max_size, open=True,
             kwargs={"row_factory": dict_row}, configure=register_vector,
@@ -73,24 +79,23 @@ class PgStore:
         sql = resources.files("ibn_sina.store").joinpath("schema.sql").read_text()
         sql = sql.replace("{dimensions}", str(int(dimensions)))
         with self._pool.connection() as conn:
-            conn.execute("SELECT pg_advisory_lock(424242)")
-            try:
-                conn.execute(sql)
-                rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM schema_meta")}
-                if not rows:
-                    self._write_meta(conn, embedder_name, dimensions)
-                elif rows.get("embedder") != embedder_name or rows.get("dimensions") != str(dimensions):
-                    has_chunks = conn.execute("SELECT EXISTS (SELECT 1 FROM document_chunks) AS x").fetchone()
-                    if has_chunks["x"]:
-                        raise EmbeddingMismatch(
-                            f"Stored vectors were made with {rows.get('embedder')} "
-                            f"({rows.get('dimensions')} dims) but the service is configured for "
-                            f"{embedder_name} ({dimensions} dims). Run `ibn-sina reindex` to re-embed."
-                        )
-                    self._retype(conn, embedder_name, dimensions)
-                self._ensure_hnsw(conn)
-            finally:
-                conn.execute("SELECT pg_advisory_unlock(424242)")
+            # A transaction-level lock: released at commit, so another process starting at the same moment sees
+            # the finished schema (a session lock released before the commit let it race on CREATE EXTENSION).
+            conn.execute("SELECT pg_advisory_xact_lock(424242)")
+            conn.execute(sql)
+            rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM schema_meta")}
+            if not rows:
+                self._write_meta(conn, embedder_name, dimensions)
+            elif rows.get("embedder") != embedder_name or rows.get("dimensions") != str(dimensions):
+                has_chunks = conn.execute("SELECT EXISTS (SELECT 1 FROM document_chunks) AS x").fetchone()
+                if has_chunks["x"]:
+                    raise EmbeddingMismatch(
+                        f"Stored vectors were made with {rows.get('embedder')} "
+                        f"({rows.get('dimensions')} dims) but the service is configured for "
+                        f"{embedder_name} ({dimensions} dims). Run `ibn-sina reindex` to re-embed."
+                    )
+                self._retype(conn, embedder_name, dimensions)
+            self._ensure_hnsw(conn)
 
     @staticmethod
     def _write_meta(conn, embedder_name: str, dimensions: int) -> None:
