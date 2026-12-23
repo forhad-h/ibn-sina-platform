@@ -180,6 +180,8 @@ class OfflinePlanner:
                 args["types"] = types
             if vehicles:
                 args["entity"] = vehicles[0].id
+            elif names := _proper_names(question):
+                args["entity"] = names[0]  # a vessel the feeds know but the documents don't
             step, intent = ("find_anomalies", args), "anomalies"
         elif FLEET.search(question) and DARK.search(question) and not vehicles:
             step, intent = ("find_reporting_gaps", _gap_args(question)), "fleet"
@@ -303,6 +305,22 @@ def _gap_args(question: str, now: datetime | None = None) -> dict[str, Any]:
             return args
         args["since"], args["until"] = first.isoformat(), (last + timedelta(days=1)).isoformat()
     return args
+
+
+_LEADS = {"Did", "Does", "Has", "Have", "Is", "Was", "Were", "Show", "What", "Which", "Who", "Where", "When", "How",
+          "Assess", "Analyse", "Analyze", "Recommend", "Tell", "List", "Find", "Any", "The", "Give", "Evaluate"}
+
+
+def _proper_names(question: str) -> list[str]:
+    """Capitalised multi-word names ("Meridian Spirit", "Orion Star"), without a question's leading verb."""
+    out = []
+    for m in re.finditer(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b", question):
+        words = m.group(0).split()
+        while words and words[0] in _LEADS:
+            words = words[1:]
+        if len(words) >= 2:
+            out.append(" ".join(words))
+    return out
 
 
 def _cite_each(text: str, cite: str) -> str:

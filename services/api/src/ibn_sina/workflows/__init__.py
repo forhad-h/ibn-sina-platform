@@ -19,8 +19,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from ibn_sina.briefing.models import Briefing, BriefingRequest, Section, Source, Statement, Verification
 from ibn_sina.briefing import classification as cls
+from ibn_sina.briefing.models import Briefing, BriefingRequest, Section, Source, Statement, Verification
 from ibn_sina.workflows.roles import ClaudeRoles, OfflineRoles, deterministic_checks
 from ibn_sina.workflows.store import MemoryWorkflowStore, PgWorkflowStore, WorkflowNotFound, WorkflowStore
 
@@ -135,7 +135,7 @@ class WorkflowService:
 
         emit("Critic", "critique", "Checking every claim against its sources and challenging each option.")
         issues = deterministic_checks(assessment, coas, state["findings"], state["sources"])
-        issues += self.roles.critique(assessment, coas, state["findings"], state["sources"])
+        issues += self.roles.critique(assessment, coas, state["findings"], state["sources"], state.get("context", {}))
         for i, issue in enumerate(issues, start=1):
             issue["id"] = f"I{i}"
         state["issues"] = issues
@@ -243,7 +243,9 @@ class WorkflowService:
             coa_stmts += stmts(c["risks"], i)
             coa_stmts += [Statement(f"Caveat: {cv}", [], 0.0, "UNCLASSIFIED", i) for cv in c.get("caveats", [])]
         sections.append(Section("courses-of-action", "Recommended courses of action", "prose", coa_stmts))
-        gaps = [i for i in state["issues"] if i["target"] == "research" or i["severity"] == "warning"]
+        shown = {"research", "assessment", *(c["id"] for c in approved)}
+        gaps = [i for i in state["issues"] if i["target"] in shown
+                and (i["target"] == "research" or i["severity"] == "warning")]
         if gaps:
             sections.append(Section("gaps", "Gaps and caveats", "bullets",
                                     [Statement(i["text"], [], 0.0, "UNCLASSIFIED") for i in gaps]))

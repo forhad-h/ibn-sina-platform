@@ -370,11 +370,21 @@ class Toolbox:
         asset_ids: list[str] = []
         label = ""
         if entity:
-            ent = self.resolve_entity(entity)
-            label = f" involving {ent.canonical_name}"
-            asset_ids = [v for _, v in asset_keys(ent)] + (ent.identifiers.get("imo", []) if ent.entity_type ==
-                                                           "vessel" else [])
-            asset_ids.append(ent.canonical_name)
+            # An exact entity (id, name, alias or identifier), else the name as the feed reports it (call sign or
+            # vessel name): never a fuzzy guess, which could pin another vessel's anomalies on this one.
+            ent = None
+            try:
+                ent = self.entities.get(entity)
+            except Exception:  # not an id
+                ent = self.entities.lookup(entity)
+            if ent is not None:
+                label = f" involving {ent.canonical_name}"
+                asset_ids = [v for _, v in asset_keys(ent)] + (ent.identifiers.get("imo", []) if ent.entity_type ==
+                                                               "vessel" else [])
+                asset_ids.append(ent.canonical_name)
+            else:
+                label = f" involving {entity}"
+                asset_ids = [entity]
         found = self.anomalies.detect(t0, t1, types, None, min_severity, None, 10_000)
         if entity:
             wanted = {a.lower() for a in asset_ids}

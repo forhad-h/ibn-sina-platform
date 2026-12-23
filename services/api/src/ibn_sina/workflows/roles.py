@@ -20,7 +20,7 @@ from ibn_sina.text import sentences
 log = logging.getLogger(__name__)
 
 BOILERPLATE = re.compile(r"\b(?:analy[sz]e|assess|evaluate|recommend(?:ation)?s?|courses?\s+of\s+action|coas?|the|"
-                         r"situation|what\s+should\s+we\s+do|and|a|an|of|on|for|please|give|me|options?|around|"
+                         r"situation|what\s+(?:should\s+we|to)\s+do|and|a|an|of|on|for|please|give|me|options?|around|"
                          r"involving|about)\b", re.I)
 _MARK = re.compile(r"\[(\d+)\]")
 
@@ -49,22 +49,34 @@ COA_TEMPLATES: list[dict[str, Any]] = [
      "summary": "Keep {subject} under watch and confirm what happened before acting.",
      "actions": ["Task a patrol or aerial sighting of {subject}", "Watch its position reports for further gaps",
                  "Collect port, cargo and crew records for the period"],
-     "keywords": ["sighting", "patrol", "radar", "tracked", "resumed", "stopped transmitting", "no position",
-                  "went silent", "stopped reporting"],
+     "keywords": ["radar", "tracked", "resumed", "stopped transmitting", "went silent", "stopped reporting",
+                  "patrol-boat sighting", "aerial or patrol"],
      "always": True,
      "risks": ["Waiting may let a transfer or a departure finish before it is confirmed."]},
+    {"key": "verify", "title": "Verify the position data",
+     "summary": "Treat {subject}'s suspect reports as possible spoofing and confirm its real track before acting on "
+                "them.",
+     "actions": ["Cross-check the suspect reports against radar, satellite AIS and visual sightings",
+                 "Contact the master about the reported positions",
+                 "Hold the vessel as dark until an analyst clears the reports"],
+     "keywords": ["spoof", "cross-check", "treated as dark until", "jumps by more than", "position jump"],
+     "needs": {"position_jump"},
+     "risks": ["A faulty transponder looks the same as deliberate spoofing; acting on either without confirmation "
+               "risks a wrong accusation."]},
     {"key": "enforce", "title": "Enforce the reporting rules",
      "summary": "Treat the reporting gap as a breach of the vessel reporting policy and apply its penalty.",
      "actions": ["Open an incident record", "Issue the fine the policy sets for the breach",
                  "Inspect the vessel at its next port of call"],
      "keywords": ["fine", "breach", "inspection", "penalt", "ban from", "must keep ais"],
+     "needs": {"dark", "coordinated_dark", "gap"},
      "risks": ["A breach finding needs the gap shown to be inside the Reporting Area and without a safety reason "
                "reported on VHF."]},
     {"key": "escalate", "title": "Escalate and share",
      "summary": "Refer the case and share it so {subject} and its owner are watched beyond one authority.",
      "actions": ["Refer the case to the Port State Control desk and the Harbour Board",
                  "Add or update the watchlist entry", "Share the assessment with partner agencies"],
-     "keywords": ["watchlist", "referred", "port state", "listed", "sanction", "harbour board"],
+     "keywords": ["watchlist", "referred", "referral", "port state control", "listed on", "sanction"],
+     "needs": {"dark", "coordinated_dark", "gap", "position_jump", "encounter", "subject"},
      "risks": ["Sharing early can alert the owner and reveal how the activity was detected."]},
 ]
 
@@ -80,21 +92,27 @@ class OfflineRoles:
     # Planner --------------------------------------------------------------------------------------------------
     def plan(self, question: str) -> tuple[list[str], dict[str, Any]]:
         found = self.entities.find_in_text(question)
+        from ibn_sina.agent.runners import _proper_names
+
         vehicles = [e for e, _ in found if e.entity_type in ("vessel", "aircraft")]
         others = [e for e, _ in found if e.entity_type in ("organization", "person")]
+        known = {e.canonical_name.lower() for e, _ in found} | {p.lower() for _, p in found}
+        unknown = [n for n in _proper_names(question) if n.lower() not in known]
         subs: list[str] = []
         if vehicles:
             v = vehicles[0].canonical_name
             subs += [f"Who owns, operates and commands the {v}?", f"Did the {v} do anything unusual?",
                      f"Where was the {v} last seen?"]
+        elif unknown:
+            subs.append(f"Did the {unknown[0]} do anything unusual?")
         for e in others[:2]:
             subs.append(f"Who is {e.canonical_name}?")
-        if not vehicles:
+        if not vehicles and not unknown:
             subs.append("Show me any odd vessel behaviour")
         topic = " ".join(BOILERPLATE.sub(" ", question).split()).strip(" ?.,")
         if topic and len(topic.split()) >= 2 and not vehicles:
             subs.append(f"What do the documents say about {topic}?")
-        subject = vehicles[0].canonical_name if vehicles else "the vessels involved"
+        subject = vehicles[0].canonical_name if vehicles else unknown[0] if unknown else "the vessels involved"
         return subs, {"subject": subject, "entities": [e.canonical_name for e, _ in found]}
 
     def reflect(self, findings: list[dict[str, Any]], asked: list[str]) -> list[str]:
@@ -128,15 +146,22 @@ class OfflineRoles:
     def propose(self, question: str, findings: list[dict[str, Any]], sources: list[dict[str, Any]],
                 context: dict[str, Any]) -> list[dict[str, Any]]:
         subject = context.get("subject") or "the vessels involved"
+        signals = {k for f in findings for k in f.get("signals", [])}
+        about = [n.lower() for n in [context.get("subject"), *context.get("entities", [])] if n]
+        if about and any(a in f["answer"].lower() for f in findings if not f["abstained"] for a in about):
+            signals.add("subject")
         coas = []
         for t in COA_TEMPLATES:
-            rationale = _matching_sentences(sources, t["keywords"], limit=3)
+            if t.get("needs") and not (t["needs"] & signals):
+                continue  # e.g. no reporting gap was found, so there is nothing to enforce
+            rationale = _matching_sentences(sources, t["keywords"], limit=3, prefer=about)
             if not rationale and not t.get("always"):
                 continue
             if t["key"] == "monitor":
                 lead = next((s for f in findings if not f["abstained"] for s in split_cited(f["answer"])
                              if s["kind"] == "fact" and any(w in s["text"].lower() for w in
-                                                            ("silent", "no position", "stopped", "together"))),
+                                                            ("silent", "no position", "stopped", "together", "spoofed",
+                                                            "stayed within", "jumped"))),
                             None)
                 if lead and lead["text"].lower() not in {r["text"].lower() for r in rationale}:
                     rationale = [lead, *rationale][:3]
@@ -150,8 +175,15 @@ class OfflineRoles:
         return coas
 
     # Critic (model-free judgement checks; the citation checks are in ``deterministic_checks``) -----------------
-    def critique(self, assessment, coas, findings, sources) -> list[dict[str, Any]]:
+    def critique(self, assessment, coas, findings, sources, context=None) -> list[dict[str, Any]]:
         issues: list[dict[str, Any]] = []
+        subject = (context or {}).get("subject")
+        if subject and subject != "the vessels involved" and not any(
+                subject.lower() in f["answer"].lower() for f in findings if not f["abstained"]):
+            for c in coas:
+                issues.append({"target": c["id"], "severity": "blocking",
+                               "text": f"Nothing in the research is about {subject}: this option rests on general "
+                                       f"rules and other vessels' activity, not on evidence about {subject}."})
         rule = next((float(m.group(1)) for s in sources for m in [DARK_RULE.search(s["text"])] if m), None)
         gaps = [h for f in findings for h in f.get("gap_hours", [])]
         if rule is not None and gaps and max(gaps) <= rule:
@@ -170,7 +202,16 @@ def _similar(a: str, b: str, threshold: float = 0.7) -> bool:
     return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= threshold
 
 
-def _matching_sentences(sources: list[dict[str, Any]], keywords: list[str], limit: int) -> list[dict[str, Any]]:
+def _matching_sentences(sources: list[dict[str, Any]], keywords: list[str], limit: int,
+                        prefer: list[str] | None = None) -> list[dict[str, Any]]:
+    """Source sentences that mention a keyword; those naming the subject (``prefer``) first."""
+    hits = _keyword_sentences(sources, keywords)
+    if prefer:
+        hits.sort(key=lambda s: not any(p in s["text"].lower() for p in prefer))
+    return hits[:limit]
+
+
+def _keyword_sentences(sources: list[dict[str, Any]], keywords: list[str]) -> list[dict[str, Any]]:
     out, seen = [], set()
     for s in sources:
         if s["kind"] not in ("passage", "fact", "relation"):
@@ -183,8 +224,6 @@ def _matching_sentences(sources: list[dict[str, Any]], keywords: list[str], limi
             if any(k in low for k in keywords) and low not in seen:
                 seen.add(low)
                 out.append(statement(sent, [s["n"]]))
-                if len(out) >= limit:
-                    return out
     return out
 
 
@@ -335,8 +374,8 @@ class ClaudeRoles:
                  "actions": c["actions"], "rationale": [_clean(s) for s in c["rationale"]],
                  "risks": [_clean(s) for s in c["risks"]]} for i, c in enumerate(raw[:4], start=1)]
 
-    def critique(self, assessment, coas, findings, sources):
-        issues = self.offline.critique(assessment, coas, findings, sources)
+    def critique(self, assessment, coas, findings, sources, context=None):
+        issues = self.offline.critique(assessment, coas, findings, sources, context)
         raw = self._ask("critique", {"assessment": assessment, "coas": coas, "findings": _brief(findings),
                                      "sources": _src(sources)}, "critique")["issues"]
         ids = {"assessment", "research", *(c["id"] for c in coas)}

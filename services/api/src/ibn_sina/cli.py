@@ -498,6 +498,33 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         services.close()
 
 
+def cmd_eval_workflows(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.workflows import WORKFLOW_METRICS, load_workflow_dataset, run_workflow_eval
+
+    settings = Settings().model_copy(update={"store": "memory"})
+    services = build_services(settings, pdf=False)
+    try:
+        ingest_paths(services, [args.corpus], quiet=True)
+        if args.tracks:
+            _load_tracks(services.positions, args.tracks)
+        report = run_workflow_eval(services.workflows, load_workflow_dataset(args.dataset), Path(args.dataset).stem)
+    finally:
+        services.close()
+    for p in report.problems:
+        print(f"  {p}")
+    print(f"\n{report.suite}: {report.total} situations")
+    for name in WORKFLOW_METRICS:
+        print(f"  {name:20s} {report.metrics[name]:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in WORKFLOW_METRICS
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ibn-sina", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -634,6 +661,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reviewer", default="analyst")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser("eval-workflows", help="score the course-of-action workflow on a set of situations")
+    p.add_argument("--dataset", default="eval/datasets/msma-workflows.jsonl")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--tracks", default="samples/tracks")
+    p.add_argument("--output", help="write the full report as JSON")
+    from ibn_sina.eval.workflows import WORKFLOW_METRICS
+
+    for name in WORKFLOW_METRICS:
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_workflows)
 
     p = sub.add_parser("reindex", help="re-embed every chunk after changing the embedding model")
     p.set_defaults(func=cmd_reindex)
