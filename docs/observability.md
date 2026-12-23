@@ -21,8 +21,9 @@ Only the standard OpenTelemetry variables:
 With none of them set, nothing is exported and the instrumentation costs next to nothing. Every span and metric
 carries `service.name`, `service.version`, `service.namespace=ibn-sina` and `deployment.environment.name` (and
 the older `deployment.environment`), the same attributes the other four platforms report, so one Collector and
-one set of dashboards serve all five. The Collector stack itself (a reusable compose file) is planned for
-bayt-al-hikma with al-Idrisi Plan 07; point `OTEL_EXPORTER_OTLP_ENDPOINT` at it once it exists.
+one set of dashboards serve all five. The shared Collector stack is al-Idrisi's (Plan 07,
+`infra/docker-compose.observability.yml`: the OpenTelemetry Collector forwarding to OpenObserve). Point
+`OTEL_EXPORTER_OTLP_ENDPOINT` at its Collector (`http://<host>:4318`); Ibn Sina needs nothing else from it.
 
 In air-gap mode the Collector must be on a private address; a public endpoint is refused at start-up.
 `/api/health` shows the exporter in use.
@@ -59,8 +60,18 @@ model and tool names, outcomes and timings. A test sends real questions about na
 assistant and checks that none of their words, names or ids appear in any span attribute or event. The audit log
 (docs/phase-7.md) is the record of who asked what.
 
+## Checked against the shared stack
+
+`scripts/telemetry_smoke.py` runs against a live Ibn Sina and the shared stack. It uploads the sample documents,
+asks questions through chat and the research assistant, and then checks in OpenObserve that the spans arrived
+(request, `rag.ask`, `rag.retrieve`, `agent.run`, `execute_tool ...`) with `service.namespace=ibn-sina`, that the
+metrics arrived (`http_server_request_duration`, `ibn_sina_answers`, `ibn_sina_agent_tool_calls`), and that none
+of the questions' words, entity names or conversation ids are stored in any span. The CI job `telemetry` starts
+al-Idrisi's stack from a pinned commit and runs it on every change; bump `IDRISI_COMMIT` in the workflow to follow
+changes to the shared stack.
+
 ## What is tested
 
 The settings against the shared contract's cases, the spans and metrics for chat, the assistant, briefings and
 refused requests with an in-memory exporter, and a real OTLP/HTTP export to a small receiver that decodes the
-protobuf payloads. It has not been run against a real Collector or backend (Grafana, Jaeger, Tempo).
+protobuf payloads. It has not been run against Grafana, Jaeger or Tempo; the shared stack uses OpenObserve.
