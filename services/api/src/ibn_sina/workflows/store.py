@@ -55,8 +55,8 @@ class MemoryWorkflowStore:
     def list(self, limit=50):
         with self._lock:
             runs = sorted(self._runs.values(), key=lambda r: r["created_at"], reverse=True)
-        return [{**{k: v for k, v in r.items() if k != "state"}, "clearance": r["state"].get("clearance")}
-                for r in runs[:limit]]
+        return [{**{k: v for k, v in r.items() if k != "state"}, "clearance": r["state"].get("clearance"),
+                 "owner": r["state"].get("owner")} for r in runs[:limit]]
 
     def save(self, run_id, status, state):
         with self._lock:
@@ -108,7 +108,8 @@ class PgWorkflowStore:
     def list(self, limit=50):
         with self._pool.connection() as conn:
             rows = conn.execute("SELECT id::text AS id, kind, question, status, created_at, updated_at, "
-                                "state->>'clearance' AS clearance FROM workflow_runs ORDER BY created_at DESC "
+                                "state->>'clearance' AS clearance, state->>'owner' AS owner FROM workflow_runs "
+                                "ORDER BY created_at DESC "
                                 "LIMIT %s", (limit,)).fetchall()
         return [_row(r) for r in rows]
 

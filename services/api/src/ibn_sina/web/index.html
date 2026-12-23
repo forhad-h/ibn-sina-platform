@@ -121,6 +121,10 @@
   <section style="display:flex;flex-direction:column;overflow:hidden">
   <nav class="tabs"><button id="tab-chat" class="on" type="button">Ask</button><button id="tab-brief" type="button">Briefings</button><button id="tab-ent" type="button">Entities</button><button id="tab-wf" type="button">Analysis</button></nav>
   <section id="chat" style="flex:1;min-height:0">
+    <div class="row" id="history-bar" style="padding:6px 12px;gap:8px;align-items:center">
+      <label for="history" style="font-size:13px">Conversation</label>
+      <select id="history" style="flex:1;max-width:420px"><option value="">New conversation</option></select>
+    </div>
     <div id="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
       <textarea id="q" placeholder="Ask about your documents…" required></textarea>
@@ -244,8 +248,32 @@ async function refreshWho() {
   try { const me = await api("/api/whoami"); $("#who").textContent = `${me.user} · ${me.roles.join(", ") || "no roles"} · cleared ${me.clearance}`; }
   catch (e) { $("#who").textContent = "Token rejected"; }
 }
-$("#token-form").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { loadDocs(); }); });
-$("#signout").addEventListener("click", () => { sessionStorage.removeItem("ibn-sina-token"); refreshWho(); });
+$("#token-form").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { newConversation(); loadDocs(); loadHistory(); }); });
+$("#signout").addEventListener("click", () => { sessionStorage.removeItem("ibn-sina-token"); newConversation(); refreshWho(); });
+
+// Conversations are private to their owner: the picker lists only the signed-in user's own.
+const EMPTY_LOG = "Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.";
+function newConversation() {
+  conversationId = null;
+  $("#log").replaceChildren(el("p", { class: "empty msg" }, EMPTY_LOG));
+  $("#history").value = "";
+}
+async function loadHistory() {
+  let rows = [];
+  try { rows = await api("/api/conversations?limit=30"); } catch { rows = []; }
+  const sel = $("#history");
+  sel.replaceChildren(el("option", { value: "" }, "New conversation"),
+    ...rows.map(c => el("option", { value: c.id }, `${c.title || "Untitled"} (${c.messages} messages)`)));
+  sel.value = rows.some(c => c.id === conversationId) ? conversationId : "";
+}
+async function openConversation(id) {
+  if (!id) { newConversation(); return; }
+  const msgs = await api(`/api/conversations/${id}/messages`);
+  conversationId = id;
+  $("#log").replaceChildren();
+  for (const m of msgs) if (m.role === "user" || m.role === "assistant") addMessage(m.role, m.content);
+}
+$("#history").addEventListener("change", (e) => openConversation(e.target.value).catch(err => alert(err.message)));
 
 async function api(path, opts = {}) {
   const res = await authFetch(path, opts);
@@ -380,7 +408,7 @@ async function research(question, pending) {
     }
   }
   if (!final) throw new Error("the answer did not arrive");
-  conversationId = final.conversation_id;
+  conversationId = final.conversation_id; loadHistory();
   bubble.replaceChildren(steps, renderAnswer(final.answer, (n) => showAgentSources(final, n)));
   const v = final.verification;
   if (!v.abstained && !v.verified) {
@@ -410,7 +438,7 @@ $("#ask").addEventListener("submit", async (ev) => {
   const pending = addMessage("assistant", "Searching the documents…");
   try {
     const resp = await api("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question, conversation_id: conversationId }) });
-    conversationId = resp.conversation_id;
+    conversationId = resp.conversation_id; loadHistory();
     const bubble = pending.querySelector(".bubble");
     bubble.replaceChildren(renderAnswer(resp.answer, (n) => showSources(resp, n)));
     if (!resp.grounded) pending.append(el("div", { class: "note" }, "No supporting passage was cited. Treat this answer with care."));
@@ -772,7 +800,7 @@ function drawGraph(g) {
   if (!nodes.length) { const t = mk("text", { x: 20, y: 30 }); t.textContent = "No entities yet."; svg.replaceChildren(t); }
 }
 
-refreshWho(); loadMeta(); loadDocs().catch(() => {}); loadTemplates().catch(() => {});
+refreshWho(); loadMeta(); loadDocs().catch(() => {}); loadHistory(); loadTemplates().catch(() => {});
 </script>
 </body>
 </html>

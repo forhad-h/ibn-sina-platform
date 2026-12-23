@@ -63,6 +63,14 @@ class Store(Protocol):
 
     def conversation_exists(self, conversation_id: str) -> bool: ...
 
+    def conversation_owner(self, conversation_id: str) -> str | None:
+        """The owner's user id, or None when there is no such conversation."""
+        ...
+
+    def list_conversations(self, user_id: str | None, limit: int = 50) -> list[dict]:
+        """Newest first: id, title, created_at, updated_at, messages. ``user_id`` None lists everyone's."""
+        ...
+
     def add_message(
         self,
         conversation_id: str,

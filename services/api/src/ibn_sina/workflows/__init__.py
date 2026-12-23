@@ -23,6 +23,7 @@ from typing import Any
 from ibn_sina.briefing import classification as cls
 from ibn_sina.briefing.models import Briefing, BriefingRequest, Section, Source, Statement, Verification
 from ibn_sina.security import current as current_principal
+from ibn_sina.security import may_read_owned, user_id
 from ibn_sina.security.audit import digest
 from ibn_sina.workflows.roles import ClaudeRoles, OfflineRoles, deterministic_checks
 from ibn_sina.workflows.store import MemoryWorkflowStore, PgWorkflowStore, WorkflowNotFound, WorkflowStore
@@ -66,7 +67,7 @@ class WorkflowService:
             raise ValueError("question is empty")
         p = current_principal()
         run = self.runs.create("coa", question, {"step": "plan", "roles": self.roles.name, "started_by": p.user,
-                                                 "clearance": p.clearance})
+                                                 "clearance": p.clearance, "owner": user_id(p)})
         self._record("ai.workflow.start", run["id"], details={"question_sha256": digest(question)})
         if background:
             ctx = contextvars.copy_context()  # the run researches with the starter's clearance and roles
@@ -77,13 +78,13 @@ class WorkflowService:
 
     def get(self, run_id: str) -> dict[str, Any]:
         run = self.runs.get(run_id)
-        if not current_principal().sees(run["state"].get("clearance") or "UNCLASSIFIED"):
-            raise WorkflowNotFound(run_id)  # researched with a higher clearance than the caller holds
+        if not _visible(run["state"].get("clearance"), run["state"].get("owner")):
+            raise WorkflowNotFound(run_id)  # someone else's, or researched with a higher clearance than the caller's
         return run
 
     def list(self, limit: int = 50) -> list[dict[str, Any]]:
-        p = current_principal()
-        return [r for r in self.runs.list(limit) if p.sees(r.get("clearance") or "UNCLASSIFIED")]
+        runs = [r for r in self.runs.list(limit * 4) if _visible(r.get("clearance"), r.get("owner"))]
+        return runs[:limit]
 
     def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         self.get(run_id)
@@ -331,6 +332,14 @@ class _SourceMerger:
             self._doc_cls[document_id] = ((doc.classification, doc.metadata.get("filename")) if doc
                                           else ("UNCLASSIFIED", None))
         return self._doc_cls[document_id]
+
+
+def _visible(clearance: str | None, owner: str | None) -> bool:
+    """An analysis is its starter's, but reviewers see every run (they approve them), within their clearance."""
+    p = current_principal()
+    if not p.sees(clearance or "UNCLASSIFIED"):
+        return False
+    return p.can("workflows:review") or may_read_owned(owner, p)
 
 
 def _signals(result) -> dict[str, Any]:

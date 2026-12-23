@@ -52,8 +52,12 @@ def agent_stream(request: Request, body: AgentIn) -> StreamingResponse:
     """The same as /api/agent, as server-sent events: start, plan, tool_call, tool_result, answer (or error)."""
     _check(body)
     s = _svc(request)
-    if body.conversation_id is not None and not s.store.conversation_exists(body.conversation_id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
+    if body.conversation_id is not None:
+        from ibn_sina.security import may_continue_owned
+
+        owner = s.store.conversation_owner(body.conversation_id)
+        if owner is None or not may_continue_owned(owner):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "conversation not found")
     events: queue.Queue[dict[str, Any] | None] = queue.Queue()
 
     def work() -> None:
