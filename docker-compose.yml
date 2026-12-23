@@ -41,6 +41,25 @@ services:
       db:
         condition: service_healthy
 
+  # Optional sign-in: docker compose --profile keycloak up, then set in .env
+  #   IBN_SINA_AUTH=oidc
+  #   IBN_SINA_OIDC_ISSUER=http://localhost:8080/realms/ibn-sina
+  #   IBN_SINA_OIDC_JWKS_URL=http://keycloak:8080/realms/ibn-sina/protocol/openid-connect/certs
+  #   IBN_SINA_OIDC_AUDIENCE=ibn-sina-api
+  #   IBN_SINA_OIDC_CLIENT_ID=ibn-sina-web
+  # and sign in at http://localhost:8000 as ana / ana-dev-password (development realm, see docs/sign-in.md).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    profiles: ["keycloak"]
+    command: ["start-dev", "--import-realm", "--hostname", "http://localhost:8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
+
   # Optional local LLM: docker compose --profile ollama up, then set IBN_SINA_LLM_PROVIDER=ollama.
   ollama:
     image: ollama/ollama:latest

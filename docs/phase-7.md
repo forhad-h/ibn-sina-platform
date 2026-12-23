@@ -159,13 +159,11 @@ or garak can be pointed at the HTTP API for broader sweeps.
 
 ## Not covered yet
 
-* **An OIDC login flow in the built-in UI** (paste a token for now), and token revocation lists. JWT expiry is
-  enforced.
+* **Token revocation lists.** JWT expiry is enforced (15-minute tokens in the development realm). The web
+  sign-in flow is in docs/sign-in.md.
 * **The rest of Phase 7:** on-prem model serving (vLLM), a model-based input/output filter, an LLM-graded
   regression suite, observability, load tests and a deploy guide.
 * **The guards are rule-based.** The injection screen catches phrasing that addresses the model; a paraphrased
   or encoded instruction can get through, and the citation check and clearance filter are the backstop. PII
   redaction covers four patterns, not names or addresses. Claude never ran with real attacks (no API key), so
   how Claude treats a screened passage is untested.
-* **Keycloak itself** is not run in CI. OIDC is tested with tokens signed by a test key, covering expired, wrong
-  audience, wrong issuer and wrong key.

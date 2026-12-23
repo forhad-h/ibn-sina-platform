@@ -105,6 +105,7 @@
   <form id="token-form" hidden style="display:none;padding:0;border:0;background:none;gap:6px">
     <input type="password" id="token" placeholder="Access token" autocomplete="off" style="width:220px">
     <button class="small" type="submit">Sign in</button></form>
+  <button class="small primary" id="oidc-signin" type="button" hidden>Sign in</button>
   <button class="small" id="signout" type="button" hidden>Sign out</button>
 </header>
 <main>
@@ -238,18 +239,91 @@ async function openProtected(path, download) {
   const a = el("a", { href: url, target: "_blank", rel: "noopener" }); if (download) a.setAttribute("download", download);
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+// Sign-in through the organisation's identity provider (Keycloak): Authorization Code flow with PKCE. The
+// browser talks to the provider directly; the API only ever sees the resulting access token.
+let authCfg = { mode: "none" }, loginError = "";
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const randomString = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const pageUrl = () => location.origin + location.pathname;
+function navigate(url) { location.assign(url); }
+async function startLogin() {
+  const o = authCfg.oidc;
+  if (!crypto.subtle) { alert("Signing in needs https (or localhost)."); return; }
+  const verifier = randomString(48), state = randomString(16), nonce = randomString(16);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem("ibn-sina-pkce", JSON.stringify({ verifier, state }));
+  const q = new URLSearchParams({ client_id: o.client_id, response_type: "code", scope: o.scope, redirect_uri: pageUrl(),
+    state, nonce, code_challenge: challenge, code_challenge_method: "S256" });
+  navigate(`${o.authorization_endpoint}?${q}`);
+}
+function storeTokens(t) {
+  sessionStorage.setItem("ibn-sina-token", t.access_token);
+  if (t.refresh_token) sessionStorage.setItem("ibn-sina-refresh", t.refresh_token);
+  if (t.id_token) sessionStorage.setItem("ibn-sina-id", t.id_token);
+  scheduleRefresh(Number(t.expires_in) || 300);
+}
+let refreshTimer = null;
+function scheduleRefresh(seconds) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(refreshTokens, Math.max(10, seconds - 60) * 1000);
+}
+async function tokenRequest(params) {
+  const res = await fetch(authCfg.oidc.token_endpoint, { method: "POST", body: new URLSearchParams({ client_id: authCfg.oidc.client_id, ...params }),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+  if (!res.ok) throw new Error(`the identity provider refused (${res.status})`);
+  return res.json();
+}
+async function refreshTokens() {
+  const rt = sessionStorage.getItem("ibn-sina-refresh");
+  if (!rt || !authCfg.oidc) return;
+  try { storeTokens(await tokenRequest({ grant_type: "refresh_token", refresh_token: rt })); }
+  catch { clearTokens(); refreshWho(); }
+}
+function clearTokens() {
+  clearTimeout(refreshTimer);
+  for (const k of ["ibn-sina-token", "ibn-sina-refresh", "ibn-sina-id", "ibn-sina-pkce"]) sessionStorage.removeItem(k);
+}
+async function finishLogin() {
+  authCfg = await (await fetch("/api/auth/config")).json().catch(() => ({ mode: "none" }));
+  const q = new URLSearchParams(location.search);
+  if (!q.has("code") && !q.has("error")) {
+    if (authCfg.oidc && sessionStorage.getItem("ibn-sina-refresh")) refreshTokens();  // after a reload
+    return;
+  }
+  history.replaceState(null, "", location.pathname);  // the code is single-use: keep it out of the address bar
+  const saved = JSON.parse(sessionStorage.getItem("ibn-sina-pkce") || "{}");
+  sessionStorage.removeItem("ibn-sina-pkce");
+  if (q.has("error")) { loginError = `Sign-in failed: ${q.get("error_description") || q.get("error")}`; return; }
+  if (!authCfg.oidc || !saved.state || saved.state !== q.get("state")) { loginError = "Sign-in failed: unexpected response"; return; }
+  try {
+    storeTokens(await tokenRequest({ grant_type: "authorization_code", code: q.get("code"), redirect_uri: pageUrl(), code_verifier: saved.verifier }));
+  } catch (e) { loginError = `Sign-in failed: ${e.message}`; }
+}
+$("#oidc-signin").addEventListener("click", () => startLogin());
+
 async function refreshWho() {
   const h = await (await fetch("/api/health")).json();
   const signedIn = !!sessionStorage.getItem("ibn-sina-token");
-  $("#token-form").hidden = h.auth === "none" || signedIn; $("#token-form").style.display = $("#token-form").hidden ? "none" : "flex";
+  const viaIdp = !!authCfg.oidc;
+  $("#token-form").hidden = h.auth === "none" || signedIn || viaIdp; $("#token-form").style.display = $("#token-form").hidden ? "none" : "flex";
+  $("#oidc-signin").hidden = !viaIdp || signedIn;
   $("#signout").hidden = !signedIn;
   if (h.auth === "none") { $("#who").textContent = ""; return; }
-  if (!signedIn) { $("#who").textContent = "Sign in to use Ibn Sina"; return; }
+  if (!signedIn) { $("#who").textContent = loginError || "Sign in to use Ibn Sina"; return; }
   try { const me = await api("/api/whoami"); $("#who").textContent = `${me.user} · ${me.roles.join(", ") || "no roles"} · cleared ${me.clearance}`; }
   catch (e) { $("#who").textContent = "Token rejected"; }
 }
 $("#token-form").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { newConversation(); loadDocs(); loadHistory(); }); });
-$("#signout").addEventListener("click", () => { sessionStorage.removeItem("ibn-sina-token"); newConversation(); refreshWho(); });
+$("#signout").addEventListener("click", () => {
+  const idToken = sessionStorage.getItem("ibn-sina-id");
+  clearTokens(); newConversation();
+  if (authCfg.oidc && idToken) {  // end the provider's session too, then come back here
+    const q = new URLSearchParams({ client_id: authCfg.oidc.client_id, post_logout_redirect_uri: pageUrl(), id_token_hint: idToken });
+    navigate(`${authCfg.oidc.end_session_endpoint}?${q}`);
+    return;
+  }
+  refreshWho();
+});
 
 // Conversations are private to their owner: the picker lists only the signed-in user's own.
 const EMPTY_LOG = "Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.";
@@ -800,7 +874,7 @@ function drawGraph(g) {
   if (!nodes.length) { const t = mk("text", { x: 20, y: 30 }); t.textContent = "No entities yet."; svg.replaceChildren(t); }
 }
 
-refreshWho(); loadMeta(); loadDocs().catch(() => {}); loadHistory(); loadTemplates().catch(() => {});
+finishLogin().catch(() => {}).finally(() => { refreshWho(); loadMeta(); loadDocs().catch(() => {}); loadHistory(); loadTemplates().catch(() => {}); });
 </script>
 </body>
 </html>

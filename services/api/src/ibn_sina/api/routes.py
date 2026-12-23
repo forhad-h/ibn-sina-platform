@@ -54,6 +54,13 @@ def health(request: Request) -> dict:
     }
 
 
+@router.get("/auth/config")
+def auth_config(request: Request) -> dict[str, Any]:
+    """Public: how the web page signs in (no auth, a pasted token, or OIDC with these endpoints)."""
+    s = _svc(request)
+    return s.auth.web_config(s.settings)
+
+
 @router.get("/whoami")
 def whoami() -> dict:
     """Who the request is acting as, with roles, clearance and permissions."""

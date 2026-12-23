@@ -90,4 +90,34 @@ class Authenticator:
         roles = list((claims.get("realm_access") or {}).get("roles", []))
         roles += list(((claims.get("resource_access") or {}).get(o["audience"]) or {}).get("roles", []))
         user = claims.get("preferred_username") or claims["sub"]
-        return self._principal(user, roles, claims.get(o["clearance_claim"]), "oidc")
+        clearance = claims.get(o["clearance_claim"]) or clearance_from_roles(roles)
+        return self._principal(user, [r for r in roles if not r.startswith(CLEARANCE_ROLE)], clearance, "oidc")
+
+    def web_config(self, settings) -> dict[str, Any]:
+        """What the web page needs to sign in: the mode and, for OIDC with a public client, the endpoints."""
+        out: dict[str, Any] = {"mode": self.mode}
+        if self.mode == "oidc" and settings.oidc_client_id:
+            base = settings.oidc_issuer.rstrip("/") + "/protocol/openid-connect"
+            out["oidc"] = {"issuer": settings.oidc_issuer, "client_id": settings.oidc_client_id,
+                           "scope": settings.oidc_scope,
+                           "authorization_endpoint": settings.oidc_authorization_url or base + "/auth",
+                           "token_endpoint": settings.oidc_token_url or base + "/token",
+                           "end_session_endpoint": settings.oidc_logout_url or base + "/logout"}
+        return out
+
+
+CLEARANCE_ROLE = "clearance-"
+
+
+def clearance_from_roles(roles) -> str | None:
+    """The highest clearance among realm roles named ``clearance-<level>`` (e.g. clearance-secret), or None.
+    Roles avoid custom user attributes, which Keycloak's user profile drops unless declared."""
+    best = None
+    for r in roles:
+        if r.startswith(CLEARANCE_ROLE):
+            code = cls.normalize(r[len(CLEARANCE_ROLE):])
+            if code not in cls.LEVEL_NAMES:
+                continue  # an unknown level must never count (unknown labels rank above everything)
+            if best is None or cls.level(code).rank > cls.level(best).rank:
+                best = code
+    return best

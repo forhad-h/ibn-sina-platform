@@ -87,7 +87,14 @@ class Settings(BaseSettings):
     oidc_issuer: str = ""  # e.g. https://keycloak.example/realms/intel
     oidc_audience: str = ""  # the client id tokens are issued for
     oidc_jwks_url: str = ""  # default: <issuer>/protocol/openid-connect/certs (Keycloak)
-    oidc_clearance_claim: str = "clearance"
+    oidc_clearance_claim: str = "clearance"  # when a token has no such claim, realm roles "clearance-<level>" set it
+    # Sign-in from the web page (Authorization Code flow with PKCE, a public client). The endpoints default to
+    # Keycloak's paths under the issuer; set them for another identity provider.
+    oidc_client_id: str = ""  # e.g. ibn-sina-web; empty: the web page offers token sign-in only
+    oidc_scope: str = "openid profile"
+    oidc_authorization_url: str = ""
+    oidc_token_url: str = ""
+    oidc_logout_url: str = ""
     policy_file: str = ""  # JSON {"roles": {"analyst": ["agent", "tool:*", ...]}} replacing the default grants
     # Guards (Phase 7). air_gap refuses settings that call outside services and blocks outbound connections to
     # public addresses; pii_redaction "external" redacts PII sent to external model providers, "all" also what

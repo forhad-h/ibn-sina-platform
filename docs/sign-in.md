@@ -1,0 +1,72 @@
+# Signing in
+
+Ibn Sina has three sign-in modes (`IBN_SINA_AUTH`):
+
+| mode | who uses it | how the web page signs in |
+|---|---|---|
+| `none` | one person on a laptop | no sign-in; everything belongs to one anonymous user |
+| `token` | scripts, small teams, tests | paste an API token (configured by its SHA-256 in `IBN_SINA_API_TOKENS`) |
+| `oidc` | an organisation with Keycloak (or another OpenID Connect provider) | a **Sign in** button that goes to the provider's login page |
+
+## OIDC with Keycloak
+
+The web page uses the Authorization Code flow with PKCE as a public client, which is the standard way for a
+browser application: the browser goes to Keycloak's login page, Keycloak sends it back with a one-time code, and
+the page exchanges the code (with its PKCE verifier) for an access token. The API never sees a password; it
+checks each access token's signature against Keycloak's keys, its issuer, audience and expiry.
+
+* The access token lives in the tab's session storage and is refreshed a minute before it expires (the
+  development realm issues 15-minute tokens). Closing the tab forgets it.
+* **Sign out** clears the tokens and ends the Keycloak session, then returns to the page.
+* The code is removed from the address bar as soon as it is used, and a callback whose `state` doesn't match
+  the one this tab started is refused.
+
+### Settings
+
+```
+IBN_SINA_AUTH=oidc
+IBN_SINA_OIDC_ISSUER=https://keycloak.example/realms/ibn-sina   # exactly the "iss" in tokens
+IBN_SINA_OIDC_AUDIENCE=ibn-sina-api                             # tokens must name the API as audience
+IBN_SINA_OIDC_CLIENT_ID=ibn-sina-web                            # the public client the web page signs in with
+# optional
+IBN_SINA_OIDC_JWKS_URL=http://keycloak:8080/realms/ibn-sina/protocol/openid-connect/certs  # if the API reaches Keycloak by another name
+IBN_SINA_OIDC_SCOPE=openid profile
+IBN_SINA_OIDC_AUTHORIZATION_URL= / IBN_SINA_OIDC_TOKEN_URL= / IBN_SINA_OIDC_LOGOUT_URL=   # non-Keycloak providers
+```
+
+Without `IBN_SINA_OIDC_CLIENT_ID` the API still accepts OIDC bearer tokens (for other services and scripts),
+and the web page falls back to pasting a token.
+
+### Roles and clearance
+
+Roles are Keycloak realm roles (`realm_access.roles`), the same claim names Nizam and Ibn al-Haytham use, so one
+realm can serve all three: `viewer`, `analyst`, `reviewer`, `ingest`, `auditor`, `admin` (see
+`security/policy.py` for what each may do).
+
+Clearance comes from a `clearance` claim if the token has one, otherwise from realm roles named
+`clearance-unclassified`, `clearance-confidential`, `clearance-secret` or `clearance-top_secret` (the highest
+wins). Roles are the default because Keycloak 24 and later drop custom user attributes unless the realm's user
+profile declares them. A user with neither gets `IBN_SINA_AUTH_DEFAULT_CLEARANCE` (UNCLASSIFIED).
+
+### The development realm
+
+`deploy/keycloak/ibn-sina-realm.json` sets up all of the above for local use:
+
+* client `ibn-sina-web`: public, PKCE (S256) required, redirects to `http://localhost:8000/*`, with an audience
+  mapper that puts `ibn-sina-api` in access tokens;
+* the six roles and four clearance roles;
+* three users with **development-only passwords**: `ana` (analyst, SECRET), `vic` (viewer, UNCLASSIFIED) and
+  `rev` (reviewer, SECRET).
+
+Start it with `docker compose --profile keycloak up` and the settings in `docker-compose.yml`. For a real
+deployment, create the realm from this file, delete the three users, add your own redirect URIs, and run
+Keycloak in production mode behind TLS.
+
+### What is tested
+
+CI starts Keycloak 26 with this realm and runs `tests/test_keycloak.py`: it signs in through Keycloak's login
+form with PKCE, calls the API as `ana` and `vic` (roles, clearance, documents hidden by clearance, a viewer
+refused the assistant), uses a refresh token, and checks that a wrong password, a missing PKCE verifier, a
+tampered token and an ID token (wrong audience) are all refused. The web page's flow was run against the same
+Keycloak in a simulated browser (sign in, ask, sign out, a forged callback refused); it has not been clicked
+through in a real browser.
