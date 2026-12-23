@@ -27,6 +27,7 @@ services:
       IBN_SINA_SCHEDULER_ENABLED: "true"  # one API container runs the briefing schedules
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=production
+      XDG_CACHE_HOME: /tmp/cache  # the container is read-only: font caches go to the tmpfs
     secrets:
       - briefing_signing_key
     ports: !reset []  # only the proxy is exposed
@@ -47,8 +48,8 @@ services:
     environment:
       IBN_SINA_HOSTNAME: ${IBN_SINA_HOSTNAME:?set IBN_SINA_HOSTNAME}
     ports:
-      - "443:443"
-      - "80:80"
+      - "${IBN_SINA_HTTPS_PORT:-443}:443"
+      - "${IBN_SINA_HTTP_PORT:-80}:80"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
