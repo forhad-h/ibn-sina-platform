@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 
-from ibn_sina import __version__, security
+from ibn_sina import __version__, security, telemetry
 from ibn_sina.api.schemas import (
     ChatRequest,
     ChatResponse,
@@ -51,6 +51,7 @@ def health(request: Request) -> dict:
         "air_gap": s.settings.air_gap,
         "pii_redaction": s.settings.pii_redaction,
         "injection_guard": s.settings.injection_guard,
+        "telemetry": (lambda t: t.settings.exporter if t else "none")(telemetry.running()),
     }
 
 

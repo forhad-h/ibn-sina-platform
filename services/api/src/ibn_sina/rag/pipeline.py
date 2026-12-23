@@ -43,9 +43,26 @@ class RagPipeline:
             if history and history[0].role != "user":
                 history = history[1:]
 
-        passages = self.retriever.retrieve(question, top_k or self.top_k)
-        generation = self.llm.answer(question, passages, history)
-        text, citations = resolve(generation.text, passages)
+        from ibn_sina import telemetry
+
+        with telemetry.span("rag.ask", **{"ibn_sina.question.chars": len(question),
+                                          "ibn_sina.history.turns": len(history)}) as root:
+            with telemetry.span("rag.retrieve", **{"ibn_sina.retrieval.top_k": top_k or self.top_k}) as s:
+                passages = self.retriever.retrieve(question, top_k or self.top_k)
+                s.set_attribute("ibn_sina.retrieval.hits", len(passages))
+            system, model = telemetry.model_system(getattr(self.llm, "name", ""))
+            with telemetry.span(f"chat {model}", **{"gen_ai.operation.name": "chat", "gen_ai.system": system,
+                                                    "gen_ai.request.model": model}) as s:
+                generation = self.llm.answer(question, passages, history)
+                for k in ("input_tokens", "output_tokens"):
+                    if isinstance((generation.usage or {}).get(k), int):
+                        s.set_attribute(f"gen_ai.usage.{k}", generation.usage[k])
+            telemetry.record_tokens(system, model, "chat", generation.usage)
+            text, citations = resolve(generation.text, passages)
+            root.set_attribute("ibn_sina.answer.citations", len(citations))
+            root.set_attribute("ibn_sina.answer.grounded", bool(citations) and not generation.refused)
+        telemetry.count("ibn_sina.answers", "Answers given", {"ibn_sina.surface": "chat",
+                                                             "ibn_sina.answer.grounded": bool(citations)})
         from ibn_sina.security.guards import shown
 
         text = shown(text)

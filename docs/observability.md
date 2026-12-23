@@ -1,0 +1,66 @@
+# Observability
+
+Ibn Sina sends OpenTelemetry traces and metrics over OTLP/HTTP to a Collector, following the shared telemetry
+conventions in bayt-al-hikma (`/telemetry`, 0.5.0). The TypeScript package can't be imported from Python, so
+`ibn_sina/telemetry.py` is a port of its contract, kept in step field for field: the same settings, the same
+resource attributes, OTLP/HTTP only, no automatic instrumentation.
+
+## Settings
+
+Only the standard OpenTelemetry variables:
+
+| variable | effect |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | the Collector's OTLP/HTTP base URL, e.g. `http://otel-collector:4318`; setting it turns export on |
+| `OTEL_TRACES_EXPORTER` | `otlp`, `console` (stdout) or `none` |
+| `OTEL_SDK_DISABLED=true` | export nothing |
+| `OTEL_SERVICE_NAME` | default `ibn-sina-api` |
+| `OTEL_RESOURCE_ATTRIBUTES` | e.g. `deployment.environment.name=production` |
+| `OTEL_METRIC_EXPORT_INTERVAL` | milliseconds, default 15000 |
+
+With none of them set, nothing is exported and the instrumentation costs next to nothing. Every span and metric
+carries `service.name`, `service.version`, `service.namespace=ibn-sina` and `deployment.environment.name` (and
+the older `deployment.environment`), the same attributes the other four platforms report, so one Collector and
+one set of dashboards serve all five. The Collector stack itself (a reusable compose file) is planned for
+bayt-al-hikma with al-Idrisi Plan 07; point `OTEL_EXPORTER_OTLP_ENDPOINT` at it once it exists.
+
+In air-gap mode the Collector must be on a private address; a public endpoint is refused at start-up.
+`/api/health` shows the exporter in use.
+
+## What is measured
+
+Spans:
+
+* `METHOD /route` for every request (server span), named by the route template, never the raw path;
+* `rag.ask` with `rag.retrieve` and `chat <model>` (GenAI conventions: `gen_ai.system`, `gen_ai.request.model`,
+  `gen_ai.usage.input_tokens`/`output_tokens`), with hit count, citation count and whether the answer was grounded;
+* `agent.run` with one `execute_tool <name>` per tool call (outcome ok, empty or error; number of sources) and
+  whether the answer passed verification;
+* `workflow.run` with an event per step (plan, research, assess, ...);
+* `briefing.generate` with the number of sections.
+
+Metrics:
+
+| name | kind | attributes |
+|---|---|---|
+| `http.server.request.duration` | histogram (s) | method, route, status |
+| `gen_ai.client.token.usage` | histogram | system, model, operation, input/output |
+| `ibn_sina.answers` | counter | surface (chat, agent), grounded |
+| `ibn_sina.agent.tool_calls` | counter | tool, outcome |
+| `ibn_sina.workflow.runs` | counter | outcome |
+| `ibn_sina.briefings` | counter | scheduled |
+| `ibn_sina.auth.denied` | counter | status (401, 403) |
+
+## What is never in telemetry
+
+Telemetry usually goes to a monitoring system with wider access than the data itself, so spans and metrics carry
+no question text, answers, document content, entity names, conversation ids or user ids: only sizes, counts,
+model and tool names, outcomes and timings. A test sends real questions about named vessels through chat and the
+assistant and checks that none of their words, names or ids appear in any span attribute or event. The audit log
+(docs/phase-7.md) is the record of who asked what.
+
+## What is tested
+
+The settings against the shared contract's cases, the spans and metrics for chat, the assistant, briefings and
+refused requests with an in-memory exporter, and a real OTLP/HTTP export to a small receiver that decodes the
+protobuf payloads. It has not been run against a real Collector or backend (Grafana, Jaeger, Tempo).

@@ -142,6 +142,16 @@ def check_settings(settings) -> list[str]:
         problems.append("the OIDC issuer is not on a private network")
     if settings.llm_provider == "vllm" and not _private_url(settings.vllm_url):
         problems.append(f"IBN_SINA_VLLM_URL={settings.vllm_url} is not a private address")
+    import os
+
+    from ibn_sina.telemetry import settings_from_env
+
+    try:
+        ts = settings_from_env(os.environ, service_name="ibn-sina-api")
+        if ts.exporter == "otlp" and not _private_url(ts.otlp_endpoint):
+            problems.append(f"OTEL_EXPORTER_OTLP_ENDPOINT={ts.otlp_endpoint} is not a private address")
+    except ValueError as exc:
+        problems.append(str(exc))
     for name in ("ollama_url",):
         url = getattr(settings, name)
         if (settings.llm_provider == "ollama" or settings.embeddings_provider == "ollama") and not _private_url(url):

@@ -96,9 +96,15 @@ class WorkflowService:
         return self.runs.events(run_id, after)
 
     def _run_safely(self, run_id: str) -> None:
+        from ibn_sina import telemetry
+
         try:
-            self._run(run_id)
+            with telemetry.span("workflow.run", **{"ibn_sina.workflow.kind": "coa",
+                                                   "ibn_sina.workflow.roles": self.roles.name}):
+                self._run(run_id)
+            telemetry.count("ibn_sina.workflow.runs", "Course-of-action analyses", {"ibn_sina.outcome": "review"})
         except Exception as exc:  # recorded on the run; the UI shows it
+            telemetry.count("ibn_sina.workflow.runs", "Course-of-action analyses", {"ibn_sina.outcome": "failed"})
             log.exception("workflow %s failed", run_id)
             run = self.runs.get(run_id)
             self.runs.add_event(run_id, {"role": "System", "step": run["state"].get("step"), "type": "error",
@@ -118,6 +124,9 @@ class WorkflowService:
         emit = self._emit(run_id)
 
         def save(step: str) -> None:
+            from opentelemetry import trace
+
+            trace.get_current_span().add_event("workflow.step", {"ibn_sina.workflow.step": step})
             state["step"] = step
             self.runs.save(run_id, "running", state)
 
