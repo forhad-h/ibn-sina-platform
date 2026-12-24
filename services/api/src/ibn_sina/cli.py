@@ -408,6 +408,50 @@ def cmd_eval_agent(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_eval_judged(args: argparse.Namespace) -> int:
+    from ibn_sina.eval.judged import METRICS as JUDGED
+    from ibn_sina.eval.judged import build_judge, calibrate, cases_from_agent, cases_from_pipeline, grade_cases
+
+    settings = Settings()
+    judge = build_judge(args.judge, settings)
+    if args.on == "calibration":
+        report = calibrate(judge, args.dataset or "eval/datasets/judge-calibration.jsonl")
+    else:
+        services = build_services(settings.model_copy(update={"store": "memory"}))
+        try:
+            ingest_paths(services, [args.corpus], quiet=True)
+            if args.on == "agent":
+                from ibn_sina.eval.agent import load_agent_dataset
+
+                if args.tracks:
+                    _load_tracks(services.positions, args.tracks)
+                dataset = args.dataset or "eval/datasets/msma-agent.jsonl"
+                cases = cases_from_agent(services.agent, load_agent_dataset(dataset))
+            else:
+                dataset = args.dataset or "eval/datasets/msma-qa.jsonl"
+                cases = cases_from_pipeline(services.pipeline, load_dataset(dataset))
+            report = grade_cases(judge, cases, f"{Path(dataset).stem} ({args.on})")
+        finally:
+            services.close()
+    for r in report.results:
+        shown = " ".join(f"{k}={v:.2f}" for k, v in r.scores.items() if v is not None)
+        missed = [k for k, ok in r.agreement.items() if not ok]
+        print(f"{r.id:28s} {shown}" + (f"  disagrees with label: {missed}" if missed else ""))
+    for e in report.errors:
+        print(f"not graded: {e}", file=sys.stderr)
+    print(f"\n{report.suite}: {report.total} answers, judge {report.judge}")
+    for name, value in report.metrics.items():
+        print(f"  {name:20s} {value:.3f}")
+    if args.output:
+        Path(args.output).write_text(json.dumps(report.to_dict(), indent=2))
+    thresholds = {name: getattr(args, f"min_{name}") for name in (*JUDGED, "judge_agreement", "graded")
+                  if getattr(args, f"min_{name}") is not None}
+    failures = report.failures(thresholds)
+    for f in failures:
+        print(f"threshold not met: {f}", file=sys.stderr)
+    return 1 if failures else 0
+
+
 def cmd_anomalies(args: argparse.Namespace) -> int:
     from ibn_sina.agent.tools import ToolError, _parse_time
 
@@ -741,6 +785,19 @@ def build_parser() -> argparse.ArgumentParser:
     for name in AGENT_METRICS:
         p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
     p.set_defaults(func=cmd_eval_agent)
+
+    p = sub.add_parser("eval-judged", help="model-graded quality tests: a judge grades answers claim by claim "
+                                           "against their sources (docs/quality-judged.md)")
+    p.add_argument("--judge", choices=["claude", "local", "lexical"], default="lexical")
+    p.add_argument("--on", choices=["calibration", "chat", "agent"], default="calibration",
+                   help="grade the hand-labelled calibration set, or answers from chat or the research assistant")
+    p.add_argument("--dataset", help="defaults: judge-calibration, msma-qa or msma-agent")
+    p.add_argument("--corpus", default="samples")
+    p.add_argument("--tracks", default="samples/tracks")
+    p.add_argument("--output", help="write the full report as JSON")
+    for name in ("faithfulness", "citation_support", "relevance", "correctness", "judge_agreement", "graded"):
+        p.add_argument(f"--min-{name.replace('_', '-')}", dest=f"min_{name}", type=float, default=None)
+    p.set_defaults(func=cmd_eval_judged)
 
     p = sub.add_parser("anomalies", help="anomalies detected in position tracks (dark, jumps, meetings)")
     p.add_argument("--since")

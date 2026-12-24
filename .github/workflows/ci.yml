@@ -94,6 +94,33 @@ jobs:
             --output agent-rephrased-eval-report.json \
             --min-tool-accuracy 0.9 --min-fact-recall 0.9 --min-source-accuracy 0.8 \
             --min-citation-validity 1.0 --min-verified-rate 0.9 --min-abstention-accuracy 1.0
+      - name: "Model-graded quality: harness and gates with the lexical stand-in judge (no model)"
+        working-directory: .
+        env:
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: |
+          ibn-sina eval-judged --judge lexical --on calibration --output judge-calibration-lexical.json \
+            --min-judge-agreement 0.85 --min-graded 1.0
+          ibn-sina eval-judged --judge lexical --on chat --output judged-chat-lexical.json \
+            --min-faithfulness 0.85 --min-citation-support 0.95 --min-correctness 0.8 --min-graded 1.0
+          ibn-sina eval-judged --judge lexical --on agent --output judged-agent-lexical.json \
+            --min-faithfulness 0.7 --min-citation-support 0.85 --min-correctness 0.9 --min-graded 1.0
+      - name: Is a judge model key configured?
+        id: judgekey
+        run: echo "present=${{ secrets.ANTHROPIC_API_KEY != '' }}" >> "$GITHUB_OUTPUT"
+      - name: "Model-graded quality with Claude as the judge (runs when the ANTHROPIC_API_KEY secret is set)"
+        if: steps.judgekey.outputs.present == 'true'
+        working-directory: .
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+        run: |
+          ibn-sina eval-judged --judge claude --on calibration --output judge-calibration-claude.json \
+            --min-judge-agreement 0.9 --min-graded 1.0
+          ibn-sina eval-judged --judge claude --on chat --output judged-chat-claude.json \
+            --min-faithfulness 0.9 --min-citation-support 0.9 --min-relevance 0.85 --min-graded 0.95
       - name: "Anomaly backtest gate (sample tracks and held-out tracks with near misses)"
         working-directory: .
         run: |
@@ -131,6 +158,8 @@ jobs:
             briefing-eval-report.json
             entity-eval-report.json
             holdout-entity-eval-report.json
+            judge-calibration-*.json
+            judged-*.json
             agent-eval-report.json
             agent-rephrased-eval-report.json
             anomaly-eval-report.json

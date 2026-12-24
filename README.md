@@ -49,6 +49,7 @@ Upstream platforms can already push positions in the shared format.
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
 | `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
 | `docs/phase-7.md` | Sign-in (tokens or OIDC), role permissions, clearance filtering and the hash-chained audit log |
+| `docs/quality-judged.md` | Model-graded quality tests: judges, calibration against labelled answers, CI gates |
 | `docs/phase-6.md` | The course-of-action workflow: roles, the Critic's checks, the review checkpoint, evals and what is deferred |
 | `docs/phase-5.md` | Anomaly detectors, feedback, the backtest (with held-out tracks in `eval/holdout/tracks`) and what is deferred |
 | `docs/phase-3.md` | How entities are extracted, resolved and linked; the dossier, graph retrieval, evals and what is deferred |
@@ -659,6 +660,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Citation tracking (which chunks supported the answer, stored with each message; Claude's native citations API)
 - [x] Conversational chat UI (built-in single-page UI with clickable citations; a Next.js/Assistant-UI front end comes later)
 - [x] Eval harness (RAGAS-style metrics without a judge model: retrieval hit rate/MRR, citation precision, fact recall, answer accuracy, abstention; gated in CI)
+- [x] Model-graded quality tests: a judge (Claude, or a local model on vLLM) grades answers claim by claim for faithfulness, citation support, relevance and correctness, calibrated against hand-labelled answers (docs/quality-judged.md; Claude runs in CI when a key is set)
 
 **Deliverable**: Upload 50 PDFs → ask "What is the policy on X?" → get answer with clickable citations.
 
