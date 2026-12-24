@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from ibn_sina.main import create_app
 from ibn_sina.positions import ingest, load_jsonl
 from ibn_sina.security import Principal, acting_as
-from ibn_sina.security.audit import AuditLog, MemoryAuditStore
+from ibn_sina.security.audit import FORMAT, AuditLog, MemoryAuditStore
 from ibn_sina.security.auth import Authenticator, AuthError, token_hash
 from ibn_sina.security.policy import DEFAULT_ROLES, Policy
 from ibn_sina.services import build_services
@@ -176,7 +176,8 @@ def test_audit_verify_detects_tampering():
     log = AuditLog(MemoryAuditStore())
     for i in range(5):
         log.record("test", str(i), details={"n": i})
-    assert log.verify() == {"ok": True, "records": 5, "head": log.records()[-1]["hash"]}
+    assert log.verify() == {"ok": True, "records": 5, "head": log.records()[-1]["hash"], "format": FORMAT,
+                            "earlier_format_records": 0}
     log.store._records[2]["details"]["n"] = 99  # change a record
     assert log.verify()["broken_at"] == 3 and "changed" in log.verify()["reason"]
     log.store._records[2]["details"]["n"] = 2
@@ -252,4 +253,5 @@ def test_concurrent_audit_appends_keep_one_valid_chain():
     with ThreadPoolExecutor(16) as pool:
         recs = list(pool.map(lambda i: log.record("ai.chat", f"c{i}"), range(200)))
     assert sorted(r["seq"] for r in recs) == list(range(1, 201))  # every caller got its own committed record
-    assert log.verify() == {"ok": True, "records": 200, "head": log.records()[-1]["hash"]}
+    assert log.verify() == {"ok": True, "records": 200, "head": log.records()[-1]["hash"], "format": FORMAT,
+                            "earlier_format_records": 0}

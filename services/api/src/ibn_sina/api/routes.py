@@ -132,6 +132,12 @@ def audit_verify(request: Request) -> dict:
     return _svc(request).audit.verify()
 
 
+@router.get("/audit/export")
+def audit_export(request: Request) -> dict:
+    """The chain as bayt-al-hikma's verifyAuditChain reads it: {format, anchor, rows: [{prevHash, hash, record}]}."""
+    return _svc(request).audit.export_chain()
+
+
 @router.post("/documents", response_model=list[UploadResult])
 async def upload_documents(request: Request, files: list[UploadFile] = File(...),
                            classification: str = Form("UNCLASSIFIED", max_length=64)) -> list[UploadResult]:

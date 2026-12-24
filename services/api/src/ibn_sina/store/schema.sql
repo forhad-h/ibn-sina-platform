@@ -274,8 +274,9 @@ CREATE TABLE IF NOT EXISTS audit_log (
   action TEXT NOT NULL,
   record JSONB NOT NULL,
   hash TEXT NOT NULL UNIQUE,
-  prev_hash TEXT NOT NULL
+  prev_hash TEXT  -- null for the first record (bayt-al-hikma's /audit format)
 );
+ALTER TABLE audit_log ALTER COLUMN prev_hash DROP NOT NULL;
 CREATE INDEX IF NOT EXISTS audit_log_actor ON audit_log (actor, at);
 CREATE OR REPLACE FUNCTION audit_log_append_only() RETURNS trigger AS $$
 BEGIN

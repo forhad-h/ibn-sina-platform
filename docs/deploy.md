@@ -12,7 +12,7 @@ assumes one host; the same pieces scale out as described under *More than one AP
 | identity provider | Keycloak (or any OpenID Connect provider) | yours; `deploy/keycloak/ibn-sina-realm.json` is a starting point |
 | model | Claude (Anthropic API) or a model on your own GPUs through vLLM | optional; without one, answers are extractive |
 | proxy | TLS in front of the API | `deploy/Caddyfile` |
-| OpenTelemetry Collector | receives traces and metrics | optional; al-Idrisi's shared stack (Collector + OpenObserve), see docs/observability.md |
+| OpenTelemetry Collector | receives traces and metrics | optional; bayt-al-hikma's shared stack (Collector + OpenObserve, `deploy/compose.observability.yml`), see docs/observability.md |
 
 ## Production checklist
 

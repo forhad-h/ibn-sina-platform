@@ -86,3 +86,4 @@ anomaly-eval-report.json
 holdout-anomaly-eval-report.json
 eval/workflow-report.json
 workflow-eval-report.json
+vendor/

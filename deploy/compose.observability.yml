@@ -1,0 +1,19 @@
+# The shared telemetry stack from bayt-al-hikma (OpenTelemetry Collector + OpenObserve), with Ibn Sina's API
+# sending to it (paths resolve from the repository root, like the other compose files). Fetch the pinned release first, then add this file:
+#
+#   scripts/fetch_bayt.sh
+#   docker compose -f docker-compose.yml -f deploy/compose.observability.yml up -d
+#
+# OpenObserve's UI is on http://localhost:5080 (dev login admin@platform.local / Platform-dev-2026!, or set
+# OPENOBSERVE_USER / OPENOBSERVE_PASSWORD). See docs/observability.md.
+include:
+  - path: vendor/bayt-al-hikma/infra/observability/docker-compose.yml
+
+services:
+  api:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${IBN_SINA_ENVIRONMENT:-development}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-60000}
+    depends_on:
+      - otel-collector

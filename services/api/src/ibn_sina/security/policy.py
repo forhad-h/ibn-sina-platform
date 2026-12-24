@@ -57,7 +57,7 @@ ROUTES: list[tuple[set[str], str, str]] = [
     ({"POST"}, r"/api/workflows", "workflows:run"),
     ({"GET"}, r"/api/workflows(/[^/]+(/(events|stream))?)?", "workflows:read"),
     ({"POST"}, r"/api/workflows/[^/]+/review", "workflows:review"),
-    ({"GET"}, r"/api/audit(/verify)?", "audit:read"),
+    ({"GET"}, r"/api/audit(/verify|/export)?", "audit:read"),
 ]
 _COMPILED = [(m, re.compile(p + r"/?"), perm) for m, p, perm in ROUTES]
 

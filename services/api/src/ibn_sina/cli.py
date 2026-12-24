@@ -571,6 +571,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
             result = services.audit.verify()
             print(json.dumps(result))
             return 0 if result["ok"] else 1
+        if args.action == "export":
+            print(json.dumps(services.audit.export_chain()))
+            return 0
         recs = services.audit.records(args.after, args.limit)
     finally:
         services.close()
@@ -801,8 +804,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check-config", help="list settings that are not fit for a production deployment")
     p.set_defaults(func=cmd_check_config)
 
-    p = sub.add_parser("audit", help="the hash-chained audit log: verify the chain, or list records")
-    p.add_argument("action", choices=["verify", "tail"])
+    p = sub.add_parser("audit", help="the hash-chained audit log: verify the chain, list records, or export the "
+                                     "chain for bayt-al-hikma's verifyAuditChain")
+    p.add_argument("action", choices=["verify", "tail", "export"])
     p.add_argument("--after", type=int, default=0)
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_audit)

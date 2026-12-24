@@ -167,43 +167,27 @@ jobs:
         run: pytest -q tests/test_keycloak.py
 
   telemetry:
-    # Ibn Sina's traces and metrics through the shared OpenTelemetry Collector into OpenObserve: al-Idrisi's
-    # Plan 07 stack, started from a pinned commit (bayt-al-hikma's reuse guide: one Collector for all platforms).
+    # Ibn Sina's traces and metrics through the shared OpenTelemetry Collector into OpenObserve: bayt-al-hikma's
+    # infra/observability stack from its pinned release, included by deploy/compose.observability.yml, with the API
+    # running in its container next to it (the setup docs/observability.md describes).
     runs-on: ubuntu-latest
-    env:
-      IDRISI_COMMIT: cffe3cab542be775d853f25340008907d367a72f
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Start the shared Collector and OpenObserve (al-Idrisi infra/docker-compose.observability.yml)
+      - name: Fetch bayt-al-hikma (pinned release) and start Ibn Sina with the shared telemetry stack
+        env:
+          OBS_PLATFORM: ibn-sina
+          OTEL_METRIC_EXPORT_INTERVAL: "2000"
+          IBN_SINA_ENVIRONMENT: ci
         run: |
-          git init -q /tmp/idrisi && cd /tmp/idrisi
-          git remote add origin https://github.com/forhad-h/idrisi-platform
-          git fetch -q --depth 1 origin "$IDRISI_COMMIT" && git checkout -q FETCH_HEAD
-          docker compose -f infra/docker-compose.observability.yml up -d
+          scripts/fetch_bayt.sh
+          docker compose -f docker-compose.yml -f deploy/compose.observability.yml up -d --build --wait
           for i in $(seq 1 60); do curl -fsS http://localhost:13133 >/dev/null 2>&1 && break; sleep 2; done
           curl -fsS http://localhost:13133
-      - name: Install
-        working-directory: services/api
-        run: pip install -e ".[dev]"
-      - name: Run Ibn Sina with telemetry on, check it arrives in OpenObserve
-        env:
-          IBN_SINA_STORE: memory
-          IBN_SINA_EMBEDDINGS_PROVIDER: hash
-          IBN_SINA_LLM_PROVIDER: extractive
-          OTEL_EXPORTER_OTLP_ENDPOINT: http://localhost:4318
-          OTEL_METRIC_EXPORT_INTERVAL: "2000"
-          OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=ci
-        run: |
-          uvicorn ibn_sina.main:app --port 8000 > /tmp/api.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS http://localhost:8000/api/health >/dev/null 2>&1 && break; sleep 1; done
-          python scripts/telemetry_smoke.py --api http://localhost:8000 --openobserve http://localhost:5080
+          curl -fsS http://localhost:8000/api/health
+      - name: Check Ibn Sina's telemetry arrives in OpenObserve
+        run: python3 scripts/telemetry_smoke.py --api http://localhost:8000 --openobserve http://localhost:5080
       - if: failure()
-        run: |
-          cat /tmp/api.log || true
-          docker compose -f /tmp/idrisi/infra/docker-compose.observability.yml logs --tail 100
+        run: docker compose -f docker-compose.yml -f deploy/compose.observability.yml logs --tail 100
 
   docker:
     runs-on: ubuntu-latest
@@ -260,6 +244,15 @@ jobs:
         run: |
           docker compose exec -T api ibn-sina loadtest --url http://localhost:8000 --users 150 --duration 45 \
             --ramp 15 --think 3 --processes 2 --output /tmp/loadtest.json --min-success 0.995 --max-p95-ms 2500
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check the audit chain with bayt-al-hikma's own verifier
+        run: |
+          scripts/fetch_bayt.sh --node
+          docker compose exec -T api ibn-sina audit export > /tmp/audit.json
+          cp scripts/verify_audit_with_bayt.mjs vendor/bayt-node/
+          node vendor/bayt-node/verify_audit_with_bayt.mjs /tmp/audit.json
       - name: Load the entity graph into Neo4j from the Cypher export
         run: |
           docker compose exec -T api ibn-sina graph export --format cypher > /tmp/graph.cypher
