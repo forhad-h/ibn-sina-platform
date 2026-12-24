@@ -195,10 +195,10 @@ jobs:
         env:
           IBN_SINA_TEST_KEYCLOAK_URL: http://localhost:8080
         run: pytest -q tests/test_keycloak.py
-      - name: Install Playwright and Chromium
+      - name: Install Playwright, Chromium and Firefox
         run: |
           pip install pytest-playwright
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps chromium firefox
       - name: Sign in through Keycloak's login page in a real browser
         env:
           IBN_SINA_STORE: memory
@@ -213,7 +213,7 @@ jobs:
         run: |
           (cd services/api && uvicorn ibn_sina.main:app --port 8000 > /tmp/api.log 2>&1 &)
           for i in $(seq 1 30); do curl -fsS http://localhost:8000/api/health >/dev/null 2>&1 && break; sleep 1; done
-          pytest e2e/test_signin.py -q --browser chromium
+          pytest e2e/test_signin.py -q --browser chromium --browser firefox
       - if: failure()
         run: cat /tmp/api.log || true
       - uses: actions/upload-artifact@v4
@@ -303,19 +303,23 @@ jobs:
           kubectl -n ibn-sina-helm logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
 
   browser:
-    # The web UI in a real browser: Chromium driven by Playwright against a running Ibn Sina with the samples
-    # loaded (e2e/test_browser.py): upload, ask with citations, research mode, a briefing downloaded and verified,
-    # an entity dossier with evidence, and an analysis run to review.
+    # The web UI in real browsers: Chromium, Firefox and WebKit (Safari's engine) driven by Playwright against a
+    # running Ibn Sina with the samples loaded (e2e/test_browser.py): upload, ask with citations, research mode, a
+    # briefing downloaded and verified, an entity dossier with evidence, and an analysis run to review.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Ibn Sina, Playwright and Chromium
+      - name: Install Ibn Sina, Playwright and ${{ matrix.browser }}
         run: |
           pip install -e "services/api[dev]" pytest-playwright
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps ${{ matrix.browser }}
       - name: Start Ibn Sina with the samples loaded
         env:
           IBN_SINA_STORE: memory
@@ -327,16 +331,16 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://localhost:8000/api/health >/dev/null 2>&1 && break; sleep 1; done
           args=(); for f in samples/*.md samples/*.pdf samples/*.html; do args+=(-F "files=@$f"); done
           curl -fsS "${args[@]}" http://localhost:8000/api/documents > /dev/null
-      - name: Drive the UI in Chromium
+      - name: Drive the UI in ${{ matrix.browser }}
         env:
           IBN_SINA_E2E_URL: http://localhost:8000
-        run: pytest e2e -q --browser chromium
+        run: pytest e2e -q --browser ${{ matrix.browser }}
       - if: failure()
         run: cat /tmp/api.log || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-screenshots
+          name: browser-screenshots-${{ matrix.browser }}
           path: e2e-artifacts/
 
   telemetry:
