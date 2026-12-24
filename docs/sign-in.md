@@ -90,6 +90,8 @@ CI starts Keycloak 26 with this realm and runs `tests/test_keycloak.py`: it sign
 form with PKCE, calls the API as `ana` and `vic` (roles, clearance, documents hidden by clearance, a viewer
 refused the assistant), uses a refresh token, and checks that a wrong password, a missing PKCE verifier, a
 tampered token and an ID token (wrong audience) are all refused, and that signing out revokes a real Keycloak
-token while a new sign-in still works. The web page's flow was run against the same
-Keycloak in a simulated browser (sign in, ask, sign out, a forged callback refused); it has not been clicked
-through in a real browser.
+token while a new sign-in still works. The same job then clicks through the web page's flow in Chromium
+(`e2e/test_signin.py`): Sign in, Keycloak's own login form, back on the page as `ana` (analyst, cleared SECRET)
+with the code gone from the address bar, an upload and a cited answer, Sign out ending Keycloak's session and
+revoking the token (a request with it is refused, and signing in again asks for the password); and `vic`
+(viewer) refused an upload. A forged callback is still checked only in the simulated browser.
