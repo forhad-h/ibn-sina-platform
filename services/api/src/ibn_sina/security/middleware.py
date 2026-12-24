@@ -39,7 +39,9 @@ class SecurityMiddleware:
             principal = await run_in_threadpool(services.auth.authenticate, headers.get("authorization"))
         except AuthError as exc:
             if permission == "public":
-                principal = Principal("anonymous", (), "UNCLASSIFIED", "none", frozenset())
+                # Public routes still answer, as anonymous; /api/whoami tells the caller its token was refused.
+                refused = "refused" if headers.get("authorization") else "none"
+                principal = Principal("anonymous", (), "UNCLASSIFIED", refused, frozenset())
             else:
                 await _audit(services, Principal("unauthenticated", (), "UNCLASSIFIED", "none"), "auth.denied",
                              f"{method} {path}", "denied", {"reason": str(exc)})

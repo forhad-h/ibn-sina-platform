@@ -22,7 +22,7 @@ class Principal:
     user: str
     roles: tuple[str, ...] = ()
     clearance: str | None = None  # None: may see every classification (no auth configured, or the system)
-    method: str = "none"  # none | token | oidc | system
+    method: str = "none"  # none | token | oidc | system | refused (a token was sent and refused, on a public route)
     permissions: frozenset[str] = field(default_factory=frozenset)
     # The token behind this principal, for revocation: "jti:<id>" or "sha256:<hex>", when it was issued and when
     # it expires (OIDC), and the subject claim. None for no-auth and the system.

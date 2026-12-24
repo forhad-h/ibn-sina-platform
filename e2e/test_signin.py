@@ -91,3 +91,18 @@ def test_viewer_may_read_but_not_upload(page: Page):
     expect(page.locator("#who")).to_contain_text("cleared UNCLASSIFIED")
     page.set_input_files("#file", str(SAMPLES / "msma-vessel-reporting-policy.md"))
     expect(page.locator("#upload-status")).to_contain_text("Upload failed", timeout=SLOW)
+
+
+def test_page_says_when_its_sign_in_has_ended(page: Page):
+    """The page's token stops working while the page is open (signed out in another tab, revoked by an admin):
+    the next request tells the analyst to sign in again instead of carrying on as anonymous."""
+    sign_in(page, "ana")
+    revoked = page.evaluate("""async () => (await fetch('/api/auth/logout', {method: 'POST',
+        headers: {Authorization: 'Bearer ' + sessionStorage.getItem('ibn-sina-token')}})).json()""")
+    assert revoked == {"revoked": True}
+    page.fill("#q", "How many visitors can one escort accompany?")
+    page.click("#send")
+    expect(page.locator("#who")).to_contain_text("Your sign-in has ended", timeout=SLOW)
+    expect(page.locator("#oidc-signin")).to_be_visible()
+    expect(page.locator("#signout")).to_be_hidden()
+    assert page.evaluate("sessionStorage.getItem('ibn-sina-token')") is None

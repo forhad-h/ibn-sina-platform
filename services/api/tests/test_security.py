@@ -78,6 +78,11 @@ def test_authentication(client):
     me = client.get("/api/whoami", headers=H("analyst-secret")).json()
     assert me["user"] == "ana" and me["clearance"] == "SECRET" and "agent" in me["permissions"]
     assert client.get("/api/whoami", headers=H("auditor")).json()["clearance"] == "UNCLASSIFIED"  # the default
+    # no token: anonymous; a token that is refused: 401 from whoami (the page then offers sign-in again)
+    assert client.get("/api/whoami").json()["user"] == "anonymous"
+    r = client.get("/api/whoami", headers=H("wrong"))
+    assert r.status_code == 401 and "ended" in r.json()["detail"]
+    assert client.get("/api/health", headers=H("wrong")).status_code == 200  # other public routes still answer
 
 
 def test_role_policy(client):
