@@ -293,6 +293,10 @@ jobs:
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm
         run: scripts/k8s_restore_drill.sh
+      - name: Copy the newest backup off the cluster encrypted, restore it outside the cluster and check it
+        env:
+          IBN_SINA_NAMESPACE: ibn-sina-helm
+        run: scripts/backup_offsite_drill.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true

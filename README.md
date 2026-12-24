@@ -51,7 +51,7 @@ Upstream platforms can already push positions in the shared format.
 | `docs/phase-7.md` | Sign-in (tokens or OIDC), role permissions, clearance filtering and the hash-chained audit log |
 | `e2e/test_browser.py` | The web UI driven in Chromium, Firefox and WebKit (Playwright) in CI: upload, cited answers, research mode, briefing download and verification, dossiers, analyses |
 | `e2e/test_signin.py` | Sign-in clicked through in Chromium and Firefox against a real Keycloak in CI: login form, roles and clearance on the page, sign-out revoking the token |
-| `docs/backup.md` | Backups and restore: nightly pg_dump job in the Helm chart, restore steps, a restore drill in CI |
+| `docs/backup.md` | Backups and restore: nightly pg_dump job in the Helm chart, restore steps, a restore drill in CI, and `scripts/backup-pull.sh` to copy dumps off the cluster with no storage account |
 | `docs/kubernetes.md` | Kubernetes: kustomize overlays (dev, production, air-gapped GPU), replicas, probes, CI on kind |
 | `docs/quality-judged.md` | Model-graded quality tests: judges, calibration against labelled answers, CI gates |
 | `docs/phase-6.md` | The course-of-action workflow: roles, the Critic's checks, the review checkpoint, evals and what is deferred |
@@ -754,7 +754,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [x] Observability: OpenTelemetry traces and metrics over OTLP to a Collector, on bayt-al-hikma's telemetry conventions, with GenAI token metrics and nothing classified in spans (docs/observability.md); checked in CI against the shared Collector and OpenObserve stack; logs over OTLP as message templates without their values; a saved OpenObserve dashboard imported and verified in CI with bayt-al-hikma's importer
 - [x] Load test tool (`ibn-sina loadtest`) with a CI gate at 150 concurrent conversations; measured up to 1,000 on a 4-core sandbox, which saturates at about 500; fixes for blocking audit writes (docs/load-test.md)
-- [x] Kubernetes: kustomize base with dev, production and air-gapped GPU overlays (vLLM, Llama Guard), several replicas sharing briefings and the signing key, deployed on kind and checked end to end in CI, plus a Helm chart (deploy/helm/ibn-sina) installed and checked the same way (docs/kubernetes.md), with nightly database backups and a backup-and-restore drill in CI (docs/backup.md)
+- [x] Kubernetes: kustomize base with dev, production and air-gapped GPU overlays (vLLM, Llama Guard), several replicas sharing briefings and the signing key, deployed on kind and checked end to end in CI, plus a Helm chart (deploy/helm/ibn-sina) installed and checked the same way (docs/kubernetes.md), with nightly database backups, an encrypted copy pulled off the cluster with no storage account, and backup-and-restore drills in and outside the cluster in CI (docs/backup.md)
 - [x] Documentation, ADRs, deploy guide: docs/deploy.md (production overlay with TLS, read-only API and secrets, started in CI), docs/adr/, and a production readiness check (`ibn-sina check-config`)
 
 ---
