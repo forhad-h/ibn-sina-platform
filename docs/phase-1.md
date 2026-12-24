@@ -54,4 +54,5 @@ sentences that share words with the question). Run the same command with
 - Streaming answers to the UI, and a Next.js front end with Assistant-UI.
 - Parent-document retrieval (return the surrounding section, not only the chunk).
 - Authentication, per-user conversations and classification-aware access control (columns exist).
-- An LLM-judged eval (RAGAS faithfulness) once a model key is available in CI.
+- An LLM-judged eval (RAGAS faithfulness): built as `ibn-sina eval-judged` (docs/quality-judged.md); it runs with
+  Claude in CI once a model key is available.

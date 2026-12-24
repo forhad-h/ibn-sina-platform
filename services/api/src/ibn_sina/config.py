@@ -121,6 +121,10 @@ class Settings(BaseSettings):
     safety_block: str = ""
     safety_fail: Literal["closed", "open"] = "closed"
     safety_check_outputs: bool = True
+    # Model-graded quality tests (ibn-sina eval-judged): the judge's model (default: anthropic_model or vllm_model)
+    # and, for a local judge, its OpenAI-compatible server (default: vllm_url).
+    judge_model: str = ""
+    judge_url: str = ""
     pii_redaction: Literal["off", "external", "all"] = "off"
     injection_guard: bool = True
 

@@ -198,8 +198,8 @@ or garak can be pointed at the HTTP API for broader sweeps.
 
 ## Not covered yet
 
-* **The rest of Phase 7:** an LLM-graded
-  regression suite, load tests and a deploy guide.
+* **Model-graded quality tests, load tests and the deploy guide** are built since (docs/quality-judged.md,
+  docs/load-test.md, docs/deploy.md).
 * **The guards are rule-based.** The injection screen catches phrasing that addresses the model; a paraphrased
   or encoded instruction can get through, and the citation check and clearance filter are the backstop. PII
   redaction covers four patterns, not names or addresses. Claude never ran with real attacks (no API key), so
