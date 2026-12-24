@@ -4,7 +4,7 @@ metadata:
   name: {{ include "ibn-sina.name" . }}-api
   labels:
     {{- include "ibn-sina.labels" . | nindent 4 }}
-    {{- include "ibn-sina.apiSelector" . | nindent 4 }}
+    app.kubernetes.io/name: {{ include "ibn-sina.name" . }}-api
     app.kubernetes.io/component: api
 spec:
   {{- if not .Values.autoscaling.enabled }}
@@ -23,7 +23,7 @@ spec:
     metadata:
       labels:
         {{- include "ibn-sina.labels" . | nindent 8 }}
-        {{- include "ibn-sina.apiSelector" . | nindent 8 }}
+        app.kubernetes.io/name: {{ include "ibn-sina.name" . }}-api
         app.kubernetes.io/component: api
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
