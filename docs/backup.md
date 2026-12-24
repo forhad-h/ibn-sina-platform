@@ -1,0 +1,54 @@
+# Backups and restore
+
+Everything Ibn Sina keeps is in Postgres: documents and their chunks and embeddings, conversations, entities,
+briefings and their rendered files (with `IBN_SINA_ARTIFACT_STORE=postgres`), schedules, analyses and the
+hash-chained audit log. A Postgres dump is a complete backup. Two things live outside it: the briefing signing key
+(keep your PKCS#12 file and its password with your other key material) and, with the default local artifact store,
+the rendered briefing files under `IBN_SINA_DATA_DIR`.
+
+## Kubernetes (Helm)
+
+`backup.enabled: true` (on in `values-production.yaml`) adds a CronJob that runs `pg_dump --format=custom` every
+night at 02:15 against `IBN_SINA_DATABASE_URL`, checks the dump is readable with `pg_restore --list`, and keeps the
+last 7 days on a volume (`ibn-sina-backups`, kept when the chart is uninstalled). Change `backup.schedule`,
+`backup.keepDays`, `backup.storage` or point `backup.existingClaim` at your own volume. Copy the dumps somewhere
+outside the cluster as well (object storage, another site): a volume in the same cluster doesn't survive losing
+the cluster.
+
+Take a backup now:
+
+```sh
+kubectl -n ibn-sina create job backup-now --from=cronjob/ibn-sina-backup
+kubectl -n ibn-sina wait --for=condition=complete job/backup-now
+```
+
+## Restoring
+
+1. Stop the API so nothing writes during the restore: `kubectl -n ibn-sina scale deployment/ibn-sina-api --replicas=0`
+   (and pause the HPA, or set `autoscaling.enabled=false` for the duration).
+2. Restore the dump into an empty database (drop and recreate it, or use a new one and change
+   `IBN_SINA_DATABASE_URL`): `pg_restore --no-owner --no-privileges --exit-on-error -d <database> <dump>`. The
+   pgvector extension is in the dump; the database server needs pgvector installed.
+3. Start the API again and check the audit chain: `kubectl -n ibn-sina exec deploy/ibn-sina-api -- ibn-sina audit
+   verify`. It walks every record; a restore that lost or changed records shows up as a broken chain. Compare the
+   `head` hash with one you anchored elsewhere before the incident, if you keep one.
+
+## Docker Compose
+
+```sh
+docker compose exec -T db pg_dump -U ibnsina --format=custom --no-owner ibnsina > ibn-sina-$(date -u +%Y%m%d).dump
+docker compose exec -T db pg_restore -U ibnsina --no-owner --exit-on-error -d ibnsina < ibn-sina-YYYYMMDD.dump
+```
+
+Run the backup from cron on the host, copy the files off the host, and back up `data/` too if briefings use the
+local artifact store.
+
+## Tested
+
+The CI `kubernetes` job installs the chart with backups on, loads data (the smoke test ingests the samples, asks a
+question and renders a signed briefing), then `scripts/k8s_restore_drill.sh` starts a backup from the CronJob,
+restores the newest dump into a fresh database, checks that documents, chunks, briefings, briefing files and audit
+records match the live database row for row, and runs `ibn-sina audit verify` against the restored copy.
+
+Not tested: restoring onto a managed Postgres, a dump of a large corpus (the custom format compresses, but restore
+time grows with the vector index), and copying dumps off the cluster, which is left to your tooling.

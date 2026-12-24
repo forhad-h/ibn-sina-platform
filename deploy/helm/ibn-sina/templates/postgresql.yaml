@@ -104,6 +104,10 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "ibn-sina.apiSelector" . | nindent 14 }}
+        - podSelector:  # the backup job, and a restore drill labelled the same way
+            matchLabels:
+              app.kubernetes.io/component: backup
+              app.kubernetes.io/instance: {{ .Release.Name }}
       ports:
         - {port: 5432, protocol: TCP}
 {{- end }}

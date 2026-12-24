@@ -27,3 +27,5 @@ ingress:
 networkPolicy:
   egress:
     enabled: true
+backup:
+  enabled: true

@@ -121,6 +121,12 @@ Several API containers can share one database behind a load balancer:
   must not buffer responses; analyses survive in the database, but one interrupted by a restart stays
   "running" and has to be started again.
 
+## Backups
+
+Everything except the signing key lives in Postgres; back it up with `pg_dump` from cron (the commands are in
+docs/backup.md, with the restore steps and the audit-chain check afterwards). The Helm chart has a nightly backup
+job.
+
 ## Not covered yet
 
 * A measured load test at 1,000 concurrent conversations on production-sized hardware: docs/load-test.md has the

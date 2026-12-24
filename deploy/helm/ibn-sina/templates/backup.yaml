@@ -1,0 +1,82 @@
+{{- if .Values.backup.enabled }}
+{{- $name := printf "%s-backup" (include "ibn-sina.name" .) }}
+{{- if not .Values.backup.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}s
+  labels:
+    {{- include "ibn-sina.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # backups outlive an uninstall
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.backup.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.storage }}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ibn-sina.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            {{- include "ibn-sina.labels" . | nindent 12 }}
+            app.kubernetes.io/name: {{ $name }}
+            app.kubernetes.io/component: backup
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          securityContext:
+            {{- include "ibn-sina.podSecurity" (dict "uid" 999) | nindent 12 }}
+          containers:
+            - name: pg-dump
+              image: {{ .Values.backup.image }}
+              env:
+                - name: IBN_SINA_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "ibn-sina.secretName" . }}
+                      key: IBN_SINA_DATABASE_URL
+                - name: KEEP_DAYS
+                  value: {{ .Values.backup.keepDays | quote }}
+              command: ["sh", "-ec"]
+              args:
+                - |
+                  f="/backups/ibn-sina-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  pg_dump --format=custom --no-owner --no-privileges --dbname="$IBN_SINA_DATABASE_URL" --file="$f.tmp"
+                  pg_restore --list "$f.tmp" > /dev/null   # the dump is readable
+                  mv "$f.tmp" "$f"
+                  find /backups -name 'ibn-sina-*.dump' -mtime "+$KEEP_DAYS" -delete
+                  echo "backup written: $f ($(du -h "$f" | cut -f1))"
+                  ls -l /backups
+              resources:
+                {{- toYaml .Values.backup.resources | nindent 16 }}
+              securityContext:
+                {{- include "ibn-sina.containerSecurity" . | nindent 16 }}
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: {{ .Values.backup.existingClaim | default (printf "%ss" $name) }}
+            - name: tmp
+              emptyDir: {}
+{{- end }}

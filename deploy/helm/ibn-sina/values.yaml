@@ -93,6 +93,21 @@ postgresql:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 2Gi}
 
+# Nightly pg_dump of the database (documents, conversations, briefings, the audit chain) to a volume, keeping the
+# last `keepDays` days. Works with the in-cluster Postgres or your own (it uses IBN_SINA_DATABASE_URL). Restoring is
+# in docs/backup.md. Copy the dumps off the cluster too: a volume in the same cluster is not a disaster backup.
+backup:
+  enabled: false
+  schedule: "15 2 * * *"            # cron, in the cluster's time zone (usually UTC)
+  keepDays: 7
+  image: pgvector/pgvector:pg16     # its pg_dump matches Postgres 16
+  existingClaim: ""                 # your own PVC for the dumps; empty: the chart makes one
+  storage: 20Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
 # Llama 3.3 70B on your GPUs behind vLLM; sets IBN_SINA_LLM_PROVIDER=vllm.
 vllm:
   enabled: false

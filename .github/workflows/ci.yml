@@ -252,7 +252,7 @@ jobs:
           kubectl apply -k deploy/k8s/overlays/dev
       - name: Check it end to end
         run: scripts/k8s_smoke.sh
-      - name: Install the Helm chart instead and check it the same way
+      - name: Install the Helm chart instead (with backups on) and check it the same way
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm
         run: |
@@ -260,8 +260,12 @@ jobs:
           scripts/k8s-dev-secrets.sh
           helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina-helm --set image.tag=dev \
             --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
-            --set resources.requests.memory=512Mi
+            --set resources.requests.memory=512Mi --set backup.enabled=true
           scripts/k8s_smoke.sh
+      - name: Back up the Helm install's database, restore it into a fresh database and check it
+        env:
+          IBN_SINA_NAMESPACE: ibn-sina-helm
+        run: scripts/k8s_restore_drill.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true
