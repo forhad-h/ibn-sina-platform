@@ -275,6 +275,43 @@ jobs:
           kubectl -n ibn-sina-helm describe pods || true
           kubectl -n ibn-sina-helm logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
 
+  browser:
+    # The web UI in a real browser: Chromium driven by Playwright against a running Ibn Sina with the samples
+    # loaded (e2e/test_browser.py): upload, ask with citations, research mode, a briefing downloaded and verified,
+    # an entity dossier with evidence, and an analysis run to review.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ibn Sina, Playwright and Chromium
+        run: |
+          pip install -e "services/api[dev]" pytest-playwright
+          python -m playwright install --with-deps chromium
+      - name: Start Ibn Sina with the samples loaded
+        env:
+          IBN_SINA_STORE: memory
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+          IBN_SINA_DATA_DIR: /tmp/ibn-sina-data
+        run: |
+          (cd services/api && uvicorn ibn_sina.main:app --port 8000 > /tmp/api.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/api/health >/dev/null 2>&1 && break; sleep 1; done
+          args=(); for f in samples/*.md samples/*.pdf samples/*.html; do args+=(-F "files=@$f"); done
+          curl -fsS "${args[@]}" http://localhost:8000/api/documents > /dev/null
+      - name: Drive the UI in Chromium
+        env:
+          IBN_SINA_E2E_URL: http://localhost:8000
+        run: pytest e2e -q --browser chromium
+      - if: failure()
+        run: cat /tmp/api.log || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-screenshots
+          path: e2e-artifacts/
+
   telemetry:
     # Ibn Sina's traces and metrics through the shared OpenTelemetry Collector into OpenObserve: bayt-al-hikma's
     # infra/observability stack from its pinned release, included by deploy/compose.observability.yml, with the API

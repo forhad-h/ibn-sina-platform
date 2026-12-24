@@ -87,3 +87,4 @@ holdout-anomaly-eval-report.json
 eval/workflow-report.json
 workflow-eval-report.json
 vendor/
+e2e-artifacts/

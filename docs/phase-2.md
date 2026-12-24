@@ -163,5 +163,5 @@ tracking) can `POST` them unchanged.
 * **The Claude runner against the real API.** There is no key in this environment. It is tested with a mocked
   client that checks the request shape (betas, fallbacks, effort, eager input streaming, no forced tool
   choice), tool results, invalid-input errors, refusals, the step limit and citation checks.
-* **The research UI in a real browser.** It was driven with jsdom against a live server: streamed steps,
-  answer, citations, the sources panel and verification notes.
+* **The research UI in every browser.** CI drives it in Chromium (e2e/test_browser.py: streamed steps, a cited
+  answer and the tool-call summary); Firefox and Safari have not been tried.
