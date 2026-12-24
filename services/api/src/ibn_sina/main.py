@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from importlib import resources
 
@@ -20,6 +21,8 @@ from ibn_sina.security.middleware import SecurityMiddleware
 from ibn_sina.services import Services, build_services
 from ibn_sina.telemetry_middleware import TelemetryMiddleware
 
+log = logging.getLogger(__name__)
+
 
 def create_app(settings: Settings | None = None, services: Services | None = None) -> FastAPI:
     @asynccontextmanager
@@ -31,6 +34,9 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
             ts = telemetry.settings_from_env(service_name="ibn-sina-api", service_version=__version__)
             if ts.exporter != "none":
                 started_telemetry = telemetry.start_telemetry(ts)
+        s = app.state.services
+        log.info("Ibn Sina %s started: store %s, model %s, auth %s", __version__, s.settings.store, s.llm.name,
+                 s.settings.auth)
         scheduler = None
         if app.state.services.settings.scheduler_enabled:
             scheduler = BriefingScheduler(app.state.services.briefings,

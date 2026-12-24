@@ -6,6 +6,7 @@ from __future__ import annotations
 import gzip
 import http.server
 import json
+import logging
 import threading
 
 import pytest
@@ -128,17 +129,20 @@ def test_air_gap_needs_a_private_collector(monkeypatch):
 
 
 def test_spans_and_metrics_reach_an_otlp_http_receiver():
+    from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
     from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
     from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
-    got: dict[str, list] = {"/v1/traces": [], "/v1/metrics": []}
+    got: dict[str, list] = {"/v1/traces": [], "/v1/metrics": [], "/v1/logs": []}
+    kinds = {"/v1/traces": ExportTraceServiceRequest, "/v1/metrics": ExportMetricsServiceRequest,
+             "/v1/logs": ExportLogsServiceRequest}
 
     class Receiver(http.server.BaseHTTPRequestHandler):
         def do_POST(self):  # noqa: N802
             body = self.rfile.read(int(self.headers["Content-Length"]))
             if self.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)
-            msg = ExportTraceServiceRequest() if self.path == "/v1/traces" else ExportMetricsServiceRequest()
+            msg = kinds[self.path]()
             msg.ParseFromString(body)
             got[self.path].append(msg)
             self.send_response(200)
@@ -154,7 +158,7 @@ def test_spans_and_metrics_reach_an_otlp_http_receiver():
         run = telemetry.start_telemetry(telemetry.settings_from_env(
             {"OTEL_EXPORTER_OTLP_ENDPOINT": f"http://127.0.0.1:{srv.server_port}"}, service_name="ibn-sina-api"))
         with telemetry.span("rag.ask", **{"ibn_sina.question.chars": 12}):
-            pass
+            logging.getLogger("ibn_sina.test").warning("entity linking failed for %s", "Kestrel Dawn")
         telemetry.count("ibn_sina.answers", "Answers given", {"ibn_sina.surface": "chat"})
         run.force_flush()
         spans = [s for r in got["/v1/traces"] for rs in r.resource_spans for ss in rs.scope_spans for s in ss.spans]
@@ -164,6 +168,61 @@ def test_spans_and_metrics_reach_an_otlp_http_receiver():
         names = {m.name for r in got["/v1/metrics"] for rm in r.resource_metrics for sm in rm.scope_metrics
                  for m in sm.metrics}
         assert "ibn_sina.answers" in names
+        logs = [lr for r in got["/v1/logs"] for rl in r.resource_logs for sl in rl.scope_logs for lr in sl.log_records]
+        assert [lr.body.string_value for lr in logs] == ["entity linking failed for %s"]
+        assert logs[0].trace_id == spans[0].trace_id and logs[0].severity_text == "WARNING"
+        assert "Kestrel" not in str(got["/v1/logs"])
     finally:
         telemetry.stop_telemetry()
         srv.shutdown()
+
+
+def test_logs_carry_templates_never_values():
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter as Spans
+
+    try:
+        from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
+    except ImportError:
+        from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+    logs = InMemoryLogRecordExporter()
+    telemetry.start_telemetry(telemetry.settings_from_env({}, service_name="t"), span_exporter=Spans(),
+                              log_exporter=logs)
+    try:
+        log = logging.getLogger("ibn_sina.workflows")
+        log.info("generated %d scheduled briefing(s)", 3)
+        try:
+            raise ValueError("dark vessel Kestrel Dawn near the cutter")
+        except ValueError:
+            log.exception("workflow %s failed", "3f2a-conversation-id")
+        log.warning(RuntimeError("the Varrow spoofing case"))  # not a template: only its type goes out
+        logging.getLogger("httpx").warning("GET https://example.org/?q=Kestrel")  # not one of ours: not exported
+        logging.getLogger("ibn_sina.x").debug("below INFO %s", "x")
+        records = [d.log_record for d in logs.get_finished_logs()]
+        bodies = [r.body for r in records]
+        assert bodies == ["generated %d scheduled briefing(s)", "workflow %s failed", "<RuntimeError>"]
+        failed = records[1]
+        assert failed.attributes["exception.type"] == "ValueError" and failed.attributes["log.logger"] == \
+            "ibn_sina.workflows" and failed.severity_text == "ERROR"
+        dump = str([(r.body, dict(r.attributes)) for r in records])
+        for leak in ("Kestrel", "Varrow", "3f2a-conversation-id", "dark vessel"):
+            assert leak not in dump
+    finally:
+        telemetry.stop_telemetry()
+    assert not any(isinstance(h, telemetry.TemplateLogHandler) for h in logging.getLogger("ibn_sina").handlers)
+    assert telemetry.settings_from_env({"OTEL_EXPORTER_OTLP_ENDPOINT": "http://c:4318", "OTEL_LOGS_EXPORTER": "none"},
+                                       service_name="x").logs is False
+
+
+def test_no_log_call_formats_its_message_itself():
+    """Log export sends the template only, so values must go in as arguments: an f-string or a % or .format()
+    applied before the call would put them into the template."""
+    import re
+    from pathlib import Path
+
+    src = Path(telemetry.__file__).parent
+    call = r"\blog(?:ger)?\.(?:debug|info|warning|error|exception|critical)\(\s*"
+    preformatted = r"(?:f[\"']|[\"'][^\"']*[\"']\s*(?:%|\.format))"
+    pattern = re.compile(call + preformatted)
+    offenders = [f"{p.relative_to(src)}:{n}" for p in src.rglob("*.py")
+                 for n, line in enumerate(p.read_text().splitlines(), 1) if pattern.search(line)]
+    assert offenders == []
