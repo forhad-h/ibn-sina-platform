@@ -26,7 +26,7 @@ one set of dashboards serve all five. The shared Collector stack ships in bayt-a
 from the pinned release rather than copying it:
 
 ```sh
-scripts/fetch_bayt.sh            # bayt-al-hikma 0.11.0 into vendor/ (BAYT_AL_HIKMA_VERSION to change)
+scripts/fetch_bayt.sh            # bayt-al-hikma 0.12.0 into vendor/ (BAYT_AL_HIKMA_VERSION to change)
 OBS_PLATFORM=ibn-sina docker compose -f docker-compose.yml -f deploy/compose.observability.yml up -d
 ```
 
@@ -80,6 +80,27 @@ of the questions' words, entity names or conversation ids are stored in any span
 bayt-al-hikma's release, starts Ibn Sina in its container with `deploy/compose.observability.yml`, and runs the
 check on every change; bump the version in `scripts/fetch_bayt.sh` to follow the shared stack. Until bayt-al-hikma
 0.11.0 the job used al-Idrisi's copy of the same stack from a pinned commit.
+
+## Dashboard
+
+`infra/observability/dashboards/ibn-sina-overview.json` is a saved OpenObserve dashboard, "Ibn Sina overview",
+built from the spans above so it needs no extra instrumentation:
+
+| Panel | From |
+|---|---|
+| API requests per minute, API latency p95 | SERVER spans of `ibn-sina-api` |
+| Answers per minute (chat, assistant) | `rag.ask` and `agent.run` spans |
+| Answers without sources per minute | `rag.ask` with `ibn_sina.answer.grounded=false`, `agent.run` with `ibn_sina.answer.verified=false` |
+| Model call latency p95 | the GenAI `chat <model>` spans |
+| API errors and refusals per minute | SERVER spans with a 5xx or error status; 401, 403 and 429 |
+| Research assistant tool calls | `execute_tool <tool>` spans, by tool |
+| Slowest requests | the 20 slowest SERVER spans (route, duration, status: no request content) |
+
+`scripts/import_dashboards.sh` imports it with bayt-al-hikma's importer (`infra/observability/dashboards.mjs`,
+0.12.0, the same one al-Idrisi uses), replacing any dashboard with the same title; `--verify` also runs every
+panel's query and fails if one errors or, for the panels that traffic always fills, returns nothing. The CI job
+`telemetry` imports and verifies it after the smoke test, against the data the smoke test just sent. To change the
+dashboard, edit it in OpenObserve, export it as JSON and replace the file.
 
 ## What is tested
 

@@ -291,6 +291,11 @@ jobs:
           curl -fsS http://localhost:8000/api/health
       - name: Check Ibn Sina's telemetry arrives in OpenObserve
         run: python3 scripts/telemetry_smoke.py --api http://localhost:8000 --openobserve http://localhost:5080
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Import the saved dashboard and run every panel's query on that data
+        run: scripts/import_dashboards.sh --verify
       - if: failure()
         run: docker compose -f docker-compose.yml -f deploy/compose.observability.yml logs --tail 100
 

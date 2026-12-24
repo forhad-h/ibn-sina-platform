@@ -5,7 +5,7 @@
 #   vendor/bayt-al-hikma/spec/                  shared contracts
 # With --node it also installs the package with npm under vendor/bayt-node, for scripts/verify_audit_with_bayt.mjs.
 set -eu
-VERSION="${BAYT_AL_HIKMA_VERSION:-0.11.0}"
+VERSION="${BAYT_AL_HIKMA_VERSION:-0.12.0}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 URL="https://github.com/forhad-h/bayt-al-hikma/releases/download/v${VERSION}/bayt-al-hikma-${VERSION}.tgz"
 mkdir -p "$ROOT/vendor"
