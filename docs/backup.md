@@ -22,6 +22,28 @@ kubectl -n ibn-sina create job backup-now --from=cronjob/ibn-sina-backup
 kubectl -n ibn-sina wait --for=condition=complete job/backup-now
 ```
 
+## A copy outside the cluster, with no storage account
+
+A volume in the same cluster doesn't survive losing the cluster. Without object storage or another site, pull the
+dumps to a machine you control and keep them there (a backup server, an offline disk, a host in another room):
+
+```sh
+scripts/backup-pull.sh --to /srv/ibn-sina-backups                                   # the newest dump
+scripts/backup-pull.sh --to /srv/ibn-sina-backups --all                             # every dump on the volume
+scripts/backup-pull.sh --to /mnt/offline --encrypt-passfile ~/.ibn-sina-backup-pass # encrypted before it's written
+```
+
+It needs only `kubectl` access to the namespace. It starts a short-lived pod that mounts the backup volume
+read-only (non-root, no privileges), copies each dump out, checks it against a SHA-256 taken inside the cluster,
+writes a `.sha256` file beside it and removes the pod. With `--encrypt-passfile` the dump is encrypted with
+`openssl` (AES-256, PBKDF2) before it touches the disk; keep the passphrase apart from the copies. Decrypt with
+`openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass file:PASSFILE -in X.dump.enc -out X.dump`, then restore
+as below. Run it from cron on that machine a while after the nightly backup (for example 03:00), and prune old
+copies there to your own retention.
+
+The dumps hold every document, so treat the copies like the database: an encrypted disk or `--encrypt-passfile`,
+and access limited to the people who may restore.
+
 ## Restoring
 
 1. Stop the API so nothing writes during the restore: `kubectl -n ibn-sina scale deployment/ibn-sina-api --replicas=0`
@@ -48,7 +70,10 @@ local artifact store.
 The CI `kubernetes` job installs the chart with backups on, loads data (the smoke test ingests the samples, asks a
 question and renders a signed briefing), then `scripts/k8s_restore_drill.sh` starts a backup from the CronJob,
 restores the newest dump into a fresh database, checks that documents, chunks, briefings, briefing files and audit
-records match the live database row for row, and runs `ibn-sina audit verify` against the restored copy.
+records match the live database row for row, and runs `ibn-sina audit verify` against the restored copy. Then
+`scripts/backup_offsite_drill.sh` pulls the newest dump off the cluster with `backup-pull.sh`, encrypted, decrypts
+it on the CI machine, restores it into a Postgres outside the cluster and checks the same tables row for row.
 
 Not tested: restoring onto a managed Postgres, a dump of a large corpus (the custom format compresses, but restore
-time grows with the vector index), and copying dumps off the cluster, which is left to your tooling.
+time grows with the vector index), copying to object storage or another site (left to your tooling), and
+`backup-pull.sh` against a real cluster's storage class (CI uses kind's local volumes).
