@@ -751,7 +751,7 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [x] Observability: OpenTelemetry traces and metrics over OTLP to a Collector, on bayt-al-hikma's telemetry conventions, with GenAI token metrics and nothing classified in spans (docs/observability.md); checked in CI against the shared Collector and OpenObserve stack
 - [x] Load test tool (`ibn-sina loadtest`) with a CI gate at 150 concurrent conversations; measured up to 1,000 on a 4-core sandbox, which saturates at about 500; fixes for blocking audit writes (docs/load-test.md)
-- [x] Kubernetes: kustomize base with dev, production and air-gapped GPU overlays (vLLM, Llama Guard), several replicas sharing briefings and the signing key, deployed on kind and checked end to end in CI (docs/kubernetes.md)
+- [x] Kubernetes: kustomize base with dev, production and air-gapped GPU overlays (vLLM, Llama Guard), several replicas sharing briefings and the signing key, deployed on kind and checked end to end in CI, plus a Helm chart (deploy/helm/ibn-sina) installed and checked the same way (docs/kubernetes.md)
 - [x] Documentation, ADRs, deploy guide: docs/deploy.md (production overlay with TLS, read-only API and secrets, started in CI), docs/adr/, and a production readiness check (`ibn-sina check-config`)
 
 ---

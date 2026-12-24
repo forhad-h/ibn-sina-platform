@@ -209,17 +209,34 @@ jobs:
         run: |
           for o in dev production production-gpu; do kustomize build deploy/k8s/overlays/$o > /tmp/$o.yaml; done
           kubeconform -strict -summary -kubernetes-version 1.31.0 /tmp/dev.yaml /tmp/production.yaml /tmp/production-gpu.yaml
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Lint and schema-check the Helm chart (trial, production and GPU values)
+        run: |
+          chart=deploy/helm/ibn-sina
+          helm lint $chart --strict
+          helm lint $chart --strict -f $chart/values-production.yaml
+          helm lint $chart --strict -f $chart/values-production.yaml -f $chart/values-gpu.yaml
+          helm template ibn-sina $chart -n ibn-sina > /tmp/helm-trial.yaml
+          helm template ibn-sina $chart -n ibn-sina -f $chart/values-production.yaml > /tmp/helm-production.yaml
+          helm template ibn-sina $chart -n ibn-sina -f $chart/values-production.yaml -f $chart/values-gpu.yaml \
+            > /tmp/helm-gpu.yaml
+          kubeconform -strict -summary -kubernetes-version 1.31.0 /tmp/helm-trial.yaml /tmp/helm-production.yaml \
+            /tmp/helm-gpu.yaml
       - name: Build the API image
         run: docker build -f services/api/Dockerfile -t ibn-sina-api:dev .
-      - name: The production overlays pass the production config check
+      - name: The production overlays and chart values pass the production config check
         run: |
           pip install -q pyyaml
           mkdir -p /tmp/signing && openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=ci -keyout /tmp/signing/k.pem \
             -out /tmp/signing/c.pem 2>/dev/null
           openssl pkcs12 -export -inkey /tmp/signing/k.pem -in /tmp/signing/c.pem -passout pass:ci-pass \
             -out /tmp/signing/signer.p12 && chmod 644 /tmp/signing/signer.p12
-          for o in production production-gpu; do
-            kustomize build deploy/k8s/overlays/$o | python3 scripts/k8s_config_env.py > /tmp/$o.env
+          for o in production production-gpu; do kustomize build deploy/k8s/overlays/$o > /tmp/$o-built.yaml; done
+          cp /tmp/helm-production.yaml /tmp/helm-production-built.yaml; cp /tmp/helm-gpu.yaml /tmp/helm-gpu-built.yaml
+          for o in production production-gpu helm-production helm-gpu; do
+            python3 scripts/k8s_config_env.py < /tmp/$o-built.yaml > /tmp/$o.env
             echo "== $o"
             docker run --rm --env-file /tmp/$o.env -v /tmp/signing:/var/run/ibn-sina/signing:ro \
               -e IBN_SINA_DATABASE_URL=postgresql://ibnsina:a-strong-password@db.ibn-sina.svc.cluster.local:5432/ibnsina \
@@ -235,11 +252,24 @@ jobs:
           kubectl apply -k deploy/k8s/overlays/dev
       - name: Check it end to end
         run: scripts/k8s_smoke.sh
+      - name: Install the Helm chart instead and check it the same way
+        env:
+          IBN_SINA_NAMESPACE: ibn-sina-helm
+        run: |
+          kubectl delete -k deploy/k8s/overlays/dev --wait=true --timeout=180s
+          scripts/k8s-dev-secrets.sh
+          helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina-helm --set image.tag=dev \
+            --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
+            --set resources.requests.memory=512Mi
+          scripts/k8s_smoke.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true
           kubectl -n ibn-sina describe pods || true
           kubectl -n ibn-sina logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
+          kubectl -n ibn-sina-helm get all,pvc,events -o wide || true
+          kubectl -n ibn-sina-helm describe pods || true
+          kubectl -n ibn-sina-helm logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
 
   telemetry:
     # Ibn Sina's traces and metrics through the shared OpenTelemetry Collector into OpenObserve: bayt-al-hikma's

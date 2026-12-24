@@ -1,0 +1,90 @@
+{{- range $kind := list "vllm" "llama-guard" }}
+{{- $v := ternary $.Values.vllm $.Values.llamaGuard (eq $kind "vllm") }}
+{{- if $v.enabled }}
+{{- $name := printf "%s-%s" (include "ibn-sina.name" $) $kind }}
+{{- $args := list "--model" $v.model }}
+{{- if eq $kind "vllm" }}
+{{- $args = concat $args (list "--tensor-parallel-size" (toString $v.gpus)) $v.args }}
+{{- else }}
+{{- $args = concat $args (list "--max-model-len" "8192") }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+  ports:
+    - {name: http, port: 8000, targetPort: 8000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: model-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "ibn-sina.labels" $ | nindent 8 }}
+        app.kubernetes.io/name: {{ $name }}
+        app.kubernetes.io/component: model-server
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: vllm
+          image: {{ $v.image }}
+          args:
+            {{- toYaml $args | nindent 12 }}
+          env:
+            - {name: HF_HUB_OFFLINE, value: "1"}
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 10
+            failureThreshold: 90
+          resources:
+            limits:
+              nvidia.com/gpu: {{ $v.gpus }}
+          volumeMounts:
+            - {name: weights, mountPath: /root/.cache/huggingface}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: weights
+          persistentVolumeClaim:
+            claimName: {{ $v.weightsClaim | default (printf "%s-weights" $name) }}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+{{- if not $v.weightsClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-weights
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # model weights outlive an uninstall
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ $v.weightsSize }}
+{{- end }}
+{{- end }}
+{{- end }}

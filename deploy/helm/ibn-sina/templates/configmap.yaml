@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ibn-sina.name" . }}-config
+  labels:
+    {{- include "ibn-sina.labels" . | nindent 4 }}
+data:
+  IBN_SINA_ENVIRONMENT: {{ .Values.environment | quote }}
+  IBN_SINA_STORE: postgres
+  IBN_SINA_ARTIFACT_STORE: postgres
+  IBN_SINA_BRIEFING_SIGNING_KEY: /var/run/ibn-sina/signing/signer.p12
+  IBN_SINA_AUTH: {{ .Values.auth.mode | quote }}
+  {{- if eq .Values.auth.mode "oidc" }}
+  IBN_SINA_OIDC_ISSUER: {{ required "auth.oidc.issuer is required with auth.mode=oidc" .Values.auth.oidc.issuer | quote }}
+  IBN_SINA_OIDC_AUDIENCE: {{ .Values.auth.oidc.audience | quote }}
+  IBN_SINA_OIDC_CLIENT_ID: {{ .Values.auth.oidc.clientId | quote }}
+  {{- end }}
+  IBN_SINA_AIR_GAP: {{ .Values.airGap | quote }}
+  {{- with .Values.telemetry.otlpEndpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ . | quote }}
+  {{- end }}
+  {{- if .Values.vllm.enabled }}
+  IBN_SINA_LLM_PROVIDER: vllm
+  IBN_SINA_VLLM_URL: http://{{ include "ibn-sina.name" . }}-vllm:8000/v1
+  IBN_SINA_VLLM_MODEL: {{ .Values.vllm.model | quote }}
+  {{- end }}
+  {{- if .Values.llamaGuard.enabled }}
+  IBN_SINA_SAFETY_MODEL: llama_guard
+  IBN_SINA_SAFETY_URL: http://{{ include "ibn-sina.name" . }}-llama-guard:8000/v1
+  IBN_SINA_SAFETY_LLAMA_GUARD_MODEL: {{ .Values.llamaGuard.model | quote }}
+  {{- end }}
+  WEB_CONCURRENCY: "1"
+  XDG_CACHE_HOME: /tmp/cache
+  IBN_SINA_DATA_DIR: /tmp/data
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

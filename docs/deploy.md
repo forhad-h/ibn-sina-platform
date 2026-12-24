@@ -125,5 +125,5 @@ Several API containers can share one database behind a load balancer:
 
 * A measured load test at 1,000 concurrent conversations on production-sized hardware: docs/load-test.md has the
   tool, results up to 1,000 on a 4-core sandbox, and a sizing estimate.
-* A Helm chart. Kubernetes manifests (kustomize) are in deploy/k8s, see docs/kubernetes.md; the compose overlay
-  stays the single-host reference.
+* Nothing for Kubernetes beyond what docs/kubernetes.md covers (kustomize overlays and a Helm chart, checked on
+  kind in CI); the compose overlay stays the single-host reference.

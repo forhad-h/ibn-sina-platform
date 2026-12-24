@@ -1,0 +1,7 @@
+# On top of values-production.yaml for an air-gapped site with its own GPUs: answers from Llama 3.3 70B on vLLM,
+# the safety check from Llama Guard 3, nothing leaving the cluster.
+airGap: true
+vllm:
+  enabled: true
+llamaGuard:
+  enabled: true
