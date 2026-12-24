@@ -84,7 +84,8 @@ The chart makes the same objects as the overlays (API Deployment, Service, HPA, 
 NetworkPolicies, optional Ingress, Postgres, vLLM and Llama Guard) with the same security settings. `values.yaml`
 documents every value: `auth.mode` and `auth.oidc.*`, `airGap`, `telemetry.otlpEndpoint`, `config` for any other
 non-secret setting, `secrets.existingSecret` for your own Secret, `postgresql.enabled` for the in-cluster database,
-`vllm.enabled` and `llamaGuard.enabled`, `networkPolicy.egress.enabled`. A config change rolls the pods (the
+`vllm.enabled` and `llamaGuard.enabled`, `networkPolicy.egress.enabled`, and `backup.enabled` for a nightly
+`pg_dump` (docs/backup.md). A config change rolls the pods (the
 Deployment carries a checksum of its ConfigMap); model weight volumes are kept on uninstall. Name the release
 `ibn-sina` to get the object names used throughout this guide (`ibn-sina-api`, `ibn-sina-db`).
 
