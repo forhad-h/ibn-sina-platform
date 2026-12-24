@@ -9,6 +9,7 @@
 # The API refuses to start while a setting is still a development default; see docs/kubernetes.md.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: ibn-sina
 resources:
   - ../../base
   - egress.yaml
