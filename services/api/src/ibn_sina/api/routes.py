@@ -128,8 +128,11 @@ def unrevoke(request: Request, key: str) -> None:
 
 @router.get("/whoami")
 def whoami() -> dict:
-    """Who the request is acting as, with roles, clearance and permissions."""
+    """Who the request is acting as, with roles, clearance and permissions. A token that was sent and refused
+    (expired, revoked, signed out elsewhere, not valid) gets 401, so a client can tell that from no token at all."""
     p = current_principal()
+    if p.method == "refused":
+        raise HTTPException(401, "your sign-in has ended or the token is not valid", {"WWW-Authenticate": "Bearer"})
     return {**p.to_dict(), "permissions": sorted(p.permissions)}
 
 

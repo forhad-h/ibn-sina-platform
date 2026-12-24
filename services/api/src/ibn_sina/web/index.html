@@ -257,6 +257,7 @@ async function startLogin() {
   navigate(`${o.authorization_endpoint}?${q}`);
 }
 function storeTokens(t) {
+  loginError = "";
   sessionStorage.setItem("ibn-sina-token", t.access_token);
   if (t.refresh_token) sessionStorage.setItem("ibn-sina-refresh", t.refresh_token);
   if (t.id_token) sessionStorage.setItem("ibn-sina-id", t.id_token);
@@ -311,9 +312,9 @@ async function refreshWho() {
   if (h.auth === "none") { $("#who").textContent = ""; return; }
   if (!signedIn) { $("#who").textContent = loginError || "Sign in to use Ibn Sina"; return; }
   try { const me = await api("/api/whoami"); $("#who").textContent = `${me.user} · ${me.roles.join(", ") || "no roles"} · cleared ${me.clearance}`; }
-  catch (e) { $("#who").textContent = "Token rejected"; }
+  catch (e) { if (!sessionStorage.getItem("ibn-sina-token")) return; $("#who").textContent = "Token rejected"; }
 }
-$("#token-form").addEventListener("submit", (e) => { e.preventDefault(); sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { newConversation(); loadDocs(); loadHistory(); }); });
+$("#token-form").addEventListener("submit", (e) => { e.preventDefault(); loginError = ""; sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { newConversation(); loadDocs(); loadHistory(); }); });
 $("#signout").addEventListener("click", async () => {
   const idToken = sessionStorage.getItem("ibn-sina-id");
   if (authCfg.oidc) { try { await authFetch("/api/auth/logout", { method: "POST" }); } catch {} }  // revoke this token now
@@ -350,8 +351,12 @@ async function openConversation(id) {
 }
 $("#history").addEventListener("change", (e) => openConversation(e.target.value).catch(err => alert(err.message)));
 
+const SIGNIN_ENDED = "Your sign-in has ended (signed out elsewhere, revoked or expired). Sign in again.";
 async function api(path, opts = {}) {
   const res = await authFetch(path, opts);
+  if (res.status === 401 && sessionStorage.getItem("ibn-sina-token")) {
+    clearTokens(); loginError = authCfg.oidc ? SIGNIN_ENDED : "That token was not accepted."; refreshWho();  // the page's token no longer works: say so, offer sign-in
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try { const j = await res.json(); detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
