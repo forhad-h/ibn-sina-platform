@@ -77,9 +77,8 @@ def test_analyst_signs_in_works_and_signs_out(page: Page):
     expect(page.locator("#oidc-signin")).to_be_visible(timeout=SLOW)
     expect(page.locator("#who")).to_contain_text("Sign in to use Ibn Sina")
     assert page.evaluate("sessionStorage.getItem('ibn-sina-token')") is None
-    whoami = "async (t) => (await fetch('/api/whoami', {headers: {Authorization: 'Bearer ' + t}})).status"
-    status = page.evaluate(whoami, token)
-    assert status == 401  # signing out revoked the token, though it hasn't expired
+    documents = "async (t) => (await fetch('/api/documents', {headers: {Authorization: 'Bearer ' + t}})).status"
+    assert page.evaluate(documents, token) == 401  # signing out revoked the token, though it hasn't expired
 
     # Keycloak's session ended too: signing in again asks for the password
     page.click("#oidc-signin")
