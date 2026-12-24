@@ -62,6 +62,23 @@ Metrics:
 | `ibn_sina.briefings` | counter | scheduled |
 | `ibn_sina.auth.denied` | counter | status (401, 403) |
 
+## Logs
+
+With an OTLP endpoint set, the API also sends its logs to the Collector (`OTEL_LOGS_EXPORTER=none` turns that
+off and leaves traces and metrics on). They come from Ibn Sina's own loggers and uvicorn's error log at INFO and
+above; libraries' loggers are left out because they log URLs and request details. Each record carries:
+
+* the message template as written in the code (`"entity linking failed for %s: %s"`), never the values filled
+  into it, which can be entity names, schedule names or ids;
+* the severity, the logger, the code location (`code.function.name`, `code.file.path`, `code.line.number`);
+* `exception.type` when an exception was logged, never its message or traceback text;
+* the trace and span it happened in, so OpenObserve links a log line to its request.
+
+The full text stays in the process's own output (stdout), which stays inside the deployment. A test logs entity
+names, ids and an exception with classified text and checks that none of it reaches the exporter; another fails if
+any log call in the code formats its message itself (an f-string or `%` before the call), because that would put
+values into the template.
+
 ## What is never in telemetry
 
 Telemetry usually goes to a monitoring system with wider access than the data itself, so spans and metrics carry
@@ -76,7 +93,9 @@ assistant and checks that none of their words, names or ids appear in any span a
 asks questions through chat and the research assistant, and then checks in OpenObserve that the spans arrived
 (request, `rag.ask`, `rag.retrieve`, `agent.run`, `execute_tool ...`) with `service.namespace=ibn-sina`, that the
 metrics arrived (`http_server_request_duration`, `ibn_sina_answers`, `ibn_sina_agent_tool_calls`), and that none
-of the questions' words, entity names or conversation ids are stored in any span. The CI job `telemetry` fetches
+of the questions' words, entity names or conversation ids are stored in any span. It also checks that the API's
+start-up log record arrived as its template ("Ibn Sina %s started: ...") and that no log record holds any of those
+words. The CI job `telemetry` fetches
 bayt-al-hikma's release, starts Ibn Sina in its container with `deploy/compose.observability.yml`, and runs the
 check on every change; bump the version in `scripts/fetch_bayt.sh` to follow the shared stack. Until bayt-al-hikma
 0.11.0 the job used al-Idrisi's copy of the same stack from a pinned commit.
@@ -95,6 +114,8 @@ built from the spans above so it needs no extra instrumentation:
 | API errors and refusals per minute | SERVER spans with a 5xx or error status; 401, 403 and 429 |
 | Research assistant tool calls | `execute_tool <tool>` spans, by tool |
 | Slowest requests | the 20 slowest SERVER spans (route, duration, status: no request content) |
+| Log records per minute | the API's log records by severity |
+| Latest warnings and errors | the newest 50, with template, logger, code location, exception type and trace |
 
 `scripts/import_dashboards.sh` imports it with bayt-al-hikma's importer (`infra/observability/dashboards.mjs`,
 0.12.0, the same one al-Idrisi uses), replacing any dashboard with the same title; `--verify` also runs every

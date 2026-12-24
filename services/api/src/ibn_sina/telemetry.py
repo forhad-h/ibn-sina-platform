@@ -14,11 +14,18 @@ step field for field, as the reuse guide asks of Python and Go:
 
 Spans and metrics never carry question text, answers, document content, names or user ids, because they leave
 the classification boundary of the data: only sizes, counts, model names, tool names, outcomes and timings.
+
+Logs go out too, over OTLP to the same Collector (``OTEL_LOGS_EXPORTER``: otlp or none, default as for traces),
+from Ibn Sina's own loggers and uvicorn's error log, at INFO and above. The same boundary holds: a log record
+carries its message template ("entity linking failed for %s: %s"), never the values filled into it, and an
+exception's type, never its message or traceback text, plus the logger, the code location and the trace it
+happened in. The full text stays in the process's own log (stdout).
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import time
 from collections.abc import Iterator, Mapping
@@ -49,6 +56,7 @@ class TelemetrySettings:
     namespace: str | None = None
     environment: str | None = None
     extra_attributes: Mapping[str, str] = field(default_factory=dict)
+    logs: bool = True  # OTEL_LOGS_EXPORTER=none turns log export off while traces and metrics stay on
 
 
 def parse_resource_attributes(raw: str | None) -> dict[str, str]:
@@ -96,6 +104,7 @@ def settings_from_env(env: Mapping[str, str] | None = None, *, service_name: str
         otlp_endpoint=(endpoint or "http://localhost:4318").rstrip("/"),
         metric_interval_ms=interval,
         extra_attributes=extra,
+        logs=(read("OTEL_LOGS_EXPORTER") or "otlp").lower() != "none",
     )
 
 
@@ -112,27 +121,92 @@ def resource_attributes(settings: TelemetrySettings) -> dict[str, str]:
     return attrs
 
 
+LOGGERS = ("ibn_sina", "uvicorn.error")  # whose records are exported; not the root logger (libraries log URLs)
+_SEVERITY = ((logging.CRITICAL, 21), (logging.ERROR, 17), (logging.WARNING, 13), (logging.INFO, 9))
+
+
+class TemplateLogHandler(logging.Handler):
+    """Exports log records as OTLP logs with the message template and no values, inside the current trace."""
+
+    def __init__(self, logger_provider: Any, level: int = logging.INFO) -> None:
+        super().__init__(level)
+        self._logger = logger_provider.get_logger(INSTRUMENTATION)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            try:  # the API's public name since 1.46
+                from opentelemetry.logs import SeverityNumber
+            except ImportError:
+                from opentelemetry._logs import SeverityNumber
+
+            number = next((n for lvl, n in _SEVERITY if record.levelno >= lvl), 5)
+            attributes: dict[str, Any] = {
+                "log.logger": record.name,
+                "code.function.name": record.funcName,
+                "code.file.path": f"{record.module}.py",
+                "code.line.number": record.lineno,
+            }
+            if record.exc_info and record.exc_info[0] is not None:
+                attributes["exception.type"] = record.exc_info[0].__name__
+            self._logger.emit(timestamp=int(record.created * 1e9), severity_number=SeverityNumber(number),
+                              severity_text=record.levelname, body=_template(record), attributes=attributes)
+        except Exception:  # noqa: BLE001 - logging must never fail the code that logs
+            self.handleError(record)
+
+
+def _template(record: logging.LogRecord) -> str:
+    # Only a string message is a template; anything else (an exception, an object) would carry its own text.
+    return record.msg if isinstance(record.msg, str) else f"<{type(record.msg).__name__}>"
+
+
 @dataclass
 class RunningTelemetry:
     settings: TelemetrySettings
     tracer_provider: Any
     meter_provider: Any
+    logger_provider: Any = None
+    log_handler: logging.Handler | None = None
 
     def force_flush(self) -> None:
         self.tracer_provider.force_flush()
         self.meter_provider.force_flush()
+        if self.logger_provider is not None:
+            self.logger_provider.force_flush()
 
     def shutdown(self) -> None:
-        for p in (self.tracer_provider, self.meter_provider):
+        if self.log_handler is not None:
+            for name in LOGGERS:
+                logging.getLogger(name).removeHandler(self.log_handler)
+        for p in (self.tracer_provider, self.meter_provider, self.logger_provider):
+            if p is None:
+                continue
             with contextlib.suppress(Exception):  # shutting down must never fail the process
                 p.shutdown()
+
+
+def _logs_sdk():
+    try:  # the module's public name since SDK 1.46
+        from opentelemetry.sdk import logs as sdk_logs
+        from opentelemetry.sdk.logs import export as sdk_export
+    except ImportError:
+        from opentelemetry.sdk import _logs as sdk_logs
+        from opentelemetry.sdk._logs import export as sdk_export
+    return sdk_logs, sdk_export
+
+
+def _otlp_log_exporter(endpoint: str):
+    try:
+        from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+    except ImportError:
+        from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+    return OTLPLogExporter(endpoint=endpoint)
 
 
 _running: RunningTelemetry | None = None
 
 
 def start_telemetry(settings: TelemetrySettings, *, span_exporter: Any = None,
-                    metric_reader: Any = None) -> RunningTelemetry:
+                    metric_reader: Any = None, log_exporter: Any = None) -> RunningTelemetry:
     """Install tracer and meter providers for this process. Tests pass an in-memory exporter or reader.
 
     Providers are kept here rather than set globally, so a process (or a test run) can start telemetry more than
@@ -170,7 +244,22 @@ def start_telemetry(settings: TelemetrySettings, *, span_exporter: Any = None,
         readers.append(PeriodicExportingMetricReader(ConsoleMetricExporter(),
                                                      export_interval_millis=settings.metric_interval_ms))
     mp = MeterProvider(resource=resource, metric_readers=readers)
-    _running = RunningTelemetry(settings, tp, mp)
+    lp, handler = None, None
+    if log_exporter is not None or (settings.exporter == "otlp" and settings.logs):
+        sdk_logs, sdk_export = _logs_sdk()
+        lp = sdk_logs.LoggerProvider(resource=resource)
+        if log_exporter is not None:
+            lp.add_log_record_processor(sdk_export.SimpleLogRecordProcessor(log_exporter))
+        else:
+            lp.add_log_record_processor(sdk_export.BatchLogRecordProcessor(
+                _otlp_log_exporter(f"{settings.otlp_endpoint}/v1/logs")))
+        handler = TemplateLogHandler(lp)
+        for name in LOGGERS:
+            target = logging.getLogger(name)
+            target.addHandler(handler)
+            if target.getEffectiveLevel() > logging.INFO:
+                target.setLevel(logging.INFO)
+    _running = RunningTelemetry(settings, tp, mp, lp, handler)
     _instruments.clear()
     return _running
 
