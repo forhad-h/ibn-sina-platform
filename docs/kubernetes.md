@@ -1,0 +1,84 @@
+# Kubernetes
+
+`deploy/k8s` runs Ibn Sina on Kubernetes with kustomize (`kubectl apply -k`). The Docker Compose overlay
+(docs/deploy.md) stays the single-host reference; this is for clusters, several API replicas and GPU nodes.
+
+```
+deploy/k8s/
+  base/                     API Deployment, Service, Ingress, HPA, PodDisruptionBudget, NetworkPolicy, settings
+  overlays/dev/             + Postgres (pgvector) in the cluster, sign-in off, development passwords
+  overlays/production/      your Postgres, OIDC (Keycloak), TLS, 3+ replicas, outbound traffic narrowed
+  overlays/production-gpu/  production + Llama 3.3 70B on vLLM + Llama Guard 3, air-gap mode on
+  components/vllm/          the 70B model on 2 GPUs (add to any overlay)
+  components/llama-guard/   the safety classifier on 1 GPU
+```
+
+## What the base sets up
+
+* **API pods** run the image as uid 1000 with a read-only root filesystem, no privileges and no service account
+  token (the namespace enforces the `restricted` Pod Security level). `/tmp` and the model cache are small
+  `emptyDir` volumes.
+* **Probes:** `startupProbe` and `livenessProbe` on `/api/health` (the process is up), `readinessProbe` on
+  `/api/ready`, which answers 503 while the database doesn't, so a pod that loses Postgres stops getting traffic.
+* **Several replicas share one database.** Briefing files go to Postgres (`IBN_SINA_ARTIFACT_STORE=postgres`), not
+  to a pod's disk, so any replica serves a briefing another rendered. Every replica mounts the same signing key
+  (Secret `ibn-sina-signing-key`), so any replica verifies any briefing. Schema creation at start-up is
+  serialised by a database lock, and the briefing scheduler hands each due run to one replica.
+* **Scaling:** one uvicorn worker per pod (`WEB_CONCURRENCY=1`) and a HorizontalPodAutoscaler on CPU (2 to 8;
+  the load test found the API CPU-bound). Needs metrics-server. A PodDisruptionBudget keeps one pod (production:
+  two) during node drains; rolling updates add a pod before removing one.
+* **Ingress:** TLS at the ingress controller; for ingress-nginx the read timeout is raised and buffering is off so
+  the research assistant's streamed answers come through.
+* **NetworkPolicy:** only port 8000 reaches the API; the dev Postgres takes connections from the API pods only. The
+  production overlay also limits outbound traffic to DNS and private addresses on the database, Keycloak, model
+  server and Collector ports.
+
+## Trying it on a local cluster
+
+```sh
+docker build -f services/api/Dockerfile -t ibn-sina-api:dev .
+kind create cluster --name ibn-sina && kind load docker-image ibn-sina-api:dev --name ibn-sina
+scripts/k8s-dev-secrets.sh                      # a development signing key, shared by the replicas
+kubectl apply -k deploy/k8s/overlays/dev
+kubectl -n ibn-sina rollout status deployment/ibn-sina-api
+kubectl -n ibn-sina exec deploy/ibn-sina-api -- ibn-sina ingest samples
+kubectl -n ibn-sina port-forward svc/ibn-sina-api 8000:80   # http://localhost:8000
+```
+
+`scripts/k8s_smoke.sh` checks such a deployment end to end; CI runs it on kind on every change.
+
+## Production
+
+1. Postgres 16 with pgvector, reachable from the cluster (a managed service or an operator).
+2. Secrets, created in the `ibn-sina` namespace (never committed):
+   `ibn-sina-secrets` with `IBN_SINA_DATABASE_URL` and `IBN_SINA_BRIEFING_SIGNING_PASSWORD`;
+   `ibn-sina-signing-key` with your organisation's `signer.p12`; `ibn-sina-tls` for the ingress.
+   The commands are at the top of `overlays/production/kustomization.yaml`.
+3. In `overlays/production/kustomization.yaml`, set the host name, the OIDC issuer, the Collector address and the
+   image (built from services/api/Dockerfile and pushed to your registry, pinned to a version).
+4. Check the settings before applying: `kustomize build deploy/k8s/overlays/production | python3
+   scripts/k8s_config_env.py > prod.env`, then run `ibn-sina check-config` with that env file and your secrets. The
+   API refuses to start in production while a setting is a development default, so a mistake shows up as pods
+   that don't become ready; `kubectl logs` names the setting.
+5. `kubectl apply -k deploy/k8s/overlays/production`.
+
+For an air-gapped site with its own GPUs use `overlays/production-gpu`: it adds Llama 3.3 70B on vLLM for answers
+and the research assistant, Llama Guard 3 for the safety check, and turns on air-gap mode (every model, identity
+and telemetry address must be private; in-cluster names like `*.svc.cluster.local` are). Fill the two weight
+volumes (`ibn-sina-model-weights`, `ibn-sina-guard-weights`) with the Hugging Face cache once; the pods run with
+`HF_HUB_OFFLINE=1`. The 70B model is set for 2 GPUs with 80 GB each, as in docker-compose.yml.
+
+## Tested
+
+CI (`kubernetes` job): every overlay builds and passes `kubeconform -strict` against Kubernetes 1.31; both
+production overlays pass `ibn-sina check-config` in the real image; and the dev overlay is deployed on a kind
+cluster and checked by `scripts/k8s_smoke.sh`: two API replicas ready, running as uid 1000 with a read-only root
+filesystem; ready and healthy through the Service; samples ingested and a cited answer; a signed briefing rendered
+by one replica that each replica downloads and verifies; and a rolling restart after which the documents are still
+there.
+
+## Not tested yet
+
+The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
+CI), the HPA has not scaled under load (kind has no metrics-server), the egress policy hasn't been exercised
+against a CNI that enforces egress, and the GPU components have never started (no GPUs). There is no Helm chart.

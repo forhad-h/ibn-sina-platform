@@ -61,6 +61,8 @@ class Settings(BaseSettings):
 
     # Briefings (Phase 4). Rendered files are kept under data_dir/briefings/YYYY/MM/.
     data_dir: str = "data"
+    # Where rendered briefing files go: "local" (data_dir, one host) or "postgres" (shared by API replicas).
+    artifact_store: Literal["local", "postgres"] = "local"
     briefing_sign: bool = True  # certify each PDF with a digital signature
     briefing_signing_key: str = ""  # PKCS#12 file; empty = self-signed development key under data_dir/signing
     briefing_signing_password: str = ""

@@ -35,6 +35,18 @@ def _check_uuid(value: str, what: str) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found") from exc
 
 
+@router.get("/ready")
+def ready(request: Request):
+    """Readiness for a load balancer or Kubernetes: the database answers. /api/health only says the process is up."""
+    from fastapi.responses import JSONResponse
+
+    try:
+        _svc(request).store.ping()
+    except Exception as exc:  # noqa: BLE001 - any failure means "don't send traffic here yet"
+        return JSONResponse({"status": "unavailable", "detail": type(exc).__name__}, status_code=503)
+    return {"status": "ready"}
+
+
 @router.get("/health")
 def health(request: Request) -> dict:
     s = _svc(request)

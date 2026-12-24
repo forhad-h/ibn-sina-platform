@@ -60,3 +60,7 @@ def test_unknown_ids_are_404(client):
     assert client.get("/api/chunks/00000000-0000-0000-0000-000000000001").status_code == 404
     r = client.post("/api/chat", json={"question": "hi", "conversation_id": "00000000-0000-0000-0000-000000000009"})
     assert r.status_code == 404
+
+
+def test_ready_reports_the_database(client):
+    assert client.get("/api/ready").json() == {"status": "ready"}

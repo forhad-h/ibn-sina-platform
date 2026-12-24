@@ -195,6 +195,52 @@ jobs:
           IBN_SINA_TEST_KEYCLOAK_URL: http://localhost:8080
         run: pytest -q tests/test_keycloak.py
 
+  kubernetes:
+    # deploy/k8s on a real cluster (kind): the dev overlay with two API replicas and Postgres, checked end to end by
+    # scripts/k8s_smoke.sh. The production overlay and the GPU components are schema-checked (no GPUs in CI).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kustomize and kubeconform
+        run: |
+          curl -fsSL https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.7.1/kustomize_v5.7.1_linux_amd64.tar.gz | tar xz -C /usr/local/bin
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar xz -C /usr/local/bin
+      - name: Schema-check every overlay
+        run: |
+          for o in dev production production-gpu; do kustomize build deploy/k8s/overlays/$o > /tmp/$o.yaml; done
+          kubeconform -strict -summary -kubernetes-version 1.31.0 /tmp/dev.yaml /tmp/production.yaml /tmp/production-gpu.yaml
+      - name: Build the API image
+        run: docker build -f services/api/Dockerfile -t ibn-sina-api:dev .
+      - name: The production overlays pass the production config check
+        run: |
+          pip install -q pyyaml
+          mkdir -p /tmp/signing && openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=ci -keyout /tmp/signing/k.pem \
+            -out /tmp/signing/c.pem 2>/dev/null
+          openssl pkcs12 -export -inkey /tmp/signing/k.pem -in /tmp/signing/c.pem -passout pass:ci-pass \
+            -out /tmp/signing/signer.p12 && chmod 644 /tmp/signing/signer.p12
+          for o in production production-gpu; do
+            kustomize build deploy/k8s/overlays/$o | python3 scripts/k8s_config_env.py > /tmp/$o.env
+            echo "== $o"
+            docker run --rm --env-file /tmp/$o.env -v /tmp/signing:/var/run/ibn-sina/signing:ro \
+              -e IBN_SINA_DATABASE_URL=postgresql://ibnsina:a-strong-password@db.ibn-sina.svc.cluster.local:5432/ibnsina \
+              -e IBN_SINA_BRIEFING_SIGNING_PASSWORD=ci-pass ibn-sina-api:dev ibn-sina check-config
+          done
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ibn-sina
+      - name: Deploy the dev overlay
+        run: |
+          kind load docker-image ibn-sina-api:dev --name ibn-sina
+          scripts/k8s-dev-secrets.sh
+          kubectl apply -k deploy/k8s/overlays/dev
+      - name: Check it end to end
+        run: scripts/k8s_smoke.sh
+      - if: failure()
+        run: |
+          kubectl -n ibn-sina get all,pvc,events -o wide || true
+          kubectl -n ibn-sina describe pods || true
+          kubectl -n ibn-sina logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
+
   telemetry:
     # Ibn Sina's traces and metrics through the shared OpenTelemetry Collector into OpenObserve: bayt-al-hikma's
     # infra/observability stack from its pinned release, included by deploy/compose.observability.yml, with the API

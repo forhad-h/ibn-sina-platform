@@ -1,0 +1,25 @@
+# TLS ends at the ingress controller. Set the host and the TLS Secret in your overlay. Answers can take a while
+# (the research assistant streams for up to a few minutes), so the read timeout is raised for ingress-nginx.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ibn-sina
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 100m
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  rules:
+    - host: ibn-sina.example.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ibn-sina-api
+                port:
+                  name: http
+  tls:
+    - hosts: [ibn-sina.example.internal]
+      secretName: ibn-sina-tls

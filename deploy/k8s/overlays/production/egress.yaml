@@ -1,0 +1,34 @@
+# Outbound traffic from the API: DNS, the database, the identity provider, the telemetry Collector and the model
+# servers, nothing else. Adjust the selectors and CIDRs to where those run in your cluster. Air-gapped sites keep
+# it this narrow; a site that uses the Anthropic API adds an egress rule for it (and runs without air-gap mode).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ibn-sina-api-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ibn-sina-api
+  policyTypes: ["Egress"]
+  egress:
+    - to:  # DNS
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:  # Postgres, Keycloak and the model servers inside the cluster's private ranges
+        - ipBlock:
+            cidr: 10.0.0.0/8
+        - ipBlock:
+            cidr: 172.16.0.0/12
+        - ipBlock:
+            cidr: 192.168.0.0/16
+      ports:
+        - {port: 5432, protocol: TCP}   # Postgres
+        - {port: 443, protocol: TCP}    # Keycloak / OIDC (JWKS)
+        - {port: 8080, protocol: TCP}   # Keycloak without TLS inside the cluster
+        - {port: 8000, protocol: TCP}   # vLLM, Llama Guard
+        - {port: 4318, protocol: TCP}   # OpenTelemetry Collector

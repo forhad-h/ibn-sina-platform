@@ -49,6 +49,7 @@ Upstream platforms can already push positions in the shared format.
 | `docs/phase-1.md` | How the Q&A pipeline works and the design decisions behind it |
 | `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
 | `docs/phase-7.md` | Sign-in (tokens or OIDC), role permissions, clearance filtering and the hash-chained audit log |
+| `docs/kubernetes.md` | Kubernetes: kustomize overlays (dev, production, air-gapped GPU), replicas, probes, CI on kind |
 | `docs/quality-judged.md` | Model-graded quality tests: judges, calibration against labelled answers, CI gates |
 | `docs/phase-6.md` | The course-of-action workflow: roles, the Critic's checks, the review checkpoint, evals and what is deferred |
 | `docs/phase-5.md` | Anomaly detectors, feedback, the backtest (with held-out tracks in `eval/holdout/tracks`) and what is deferred |
@@ -746,10 +747,11 @@ SELECT create_hypertable('ai_tool_audit', 'ts');
 - [x] Ownership: conversations and analyses are private to their starter (auditors may read, reviewers see analyses)
 - [x] Web sign-in with Keycloak (Authorization Code + PKCE), a development realm, and a CI job against a real Keycloak (docs/sign-in.md)
 - [x] Token revocation: sign-out revokes the page's token; admins revoke one token or everything a user was issued (docs/sign-in.md)
-- [ ] RAGAS / DeepEval regression suite in CI
+- [x] Model-graded regression suite in CI (`ibn-sina eval-judged`, RAGAS-style faithfulness with a calibrated judge; docs/quality-judged.md)
 - [x] Red-team harness in CI (prompt injection, clearance leaks and jailbreaks, PII, fabrication, tool abuse, air gap; a control run with the guards off proves the cases bite)
 - [x] Observability: OpenTelemetry traces and metrics over OTLP to a Collector, on bayt-al-hikma's telemetry conventions, with GenAI token metrics and nothing classified in spans (docs/observability.md); checked in CI against the shared Collector and OpenObserve stack
 - [x] Load test tool (`ibn-sina loadtest`) with a CI gate at 150 concurrent conversations; measured up to 1,000 on a 4-core sandbox, which saturates at about 500; fixes for blocking audit writes (docs/load-test.md)
+- [x] Kubernetes: kustomize base with dev, production and air-gapped GPU overlays (vLLM, Llama Guard), several replicas sharing briefings and the signing key, deployed on kind and checked end to end in CI (docs/kubernetes.md)
 - [x] Documentation, ADRs, deploy guide: docs/deploy.md (production overlay with TLS, read-only API and secrets, started in CI), docs/adr/, and a production readiness check (`ibn-sina check-config`)
 
 ---

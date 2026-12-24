@@ -1,0 +1,20 @@
+# Ibn Sina on Kubernetes: the API (with its chat UI) behind a Service and an Ingress. Use an overlay:
+#   kubectl apply -k deploy/k8s/overlays/dev          # with an in-cluster Postgres (pgvector), for trying it out
+#   kubectl apply -k deploy/k8s/overlays/production   # your database, Keycloak and TLS; see docs/kubernetes.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ibn-sina
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: ibn-sina
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - api-deployment.yaml
+  - api-service.yaml
+  - api-pdb.yaml
+  - api-hpa.yaml
+  - networkpolicy.yaml
+  - ingress.yaml
+# The image is built from services/api/Dockerfile; each overlay says where it comes from.

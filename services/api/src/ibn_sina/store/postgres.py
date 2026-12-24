@@ -72,6 +72,10 @@ class PgStore:
     def pool(self) -> ConnectionPool:
         return self._pool
 
+    def ping(self) -> None:
+        with self.pool.connection(timeout=5) as conn:
+            conn.execute("SELECT 1")
+
     def close(self) -> None:
         self._pool.close()
 

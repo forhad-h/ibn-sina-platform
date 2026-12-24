@@ -246,5 +246,8 @@ class MemoryStore:
             if s is not None:
                 s.last_run_at, s.last_briefing_id, s.last_error = ran_at, briefing_id, error
 
+    def ping(self) -> None:
+        return None
+
     def close(self) -> None:
         pass

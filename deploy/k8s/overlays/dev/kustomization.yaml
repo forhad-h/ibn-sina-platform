@@ -1,0 +1,51 @@
+# For trying Ibn Sina on a local cluster (kind, minikube, k3d): an in-cluster Postgres with pgvector, sign-in off,
+# development passwords. Create the signing key first (scripts/k8s-dev-secrets.sh), then:
+#   kubectl apply -k deploy/k8s/overlays/dev
+#   kubectl -n ibn-sina port-forward svc/ibn-sina-api 8000:80
+# Not for real data: see overlays/production.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - postgres.yaml
+secretGenerator:
+  - name: ibn-sina-secrets
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - IBN_SINA_DATABASE_URL=postgresql://ibnsina:ibnsina@ibn-sina-db:5432/ibnsina
+      - IBN_SINA_BRIEFING_SIGNING_PASSWORD=ibn-sina-dev
+  - name: ibn-sina-db
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - POSTGRES_USER=ibnsina
+      - POSTGRES_PASSWORD=ibnsina
+      - POSTGRES_DB=ibnsina
+patches:
+  - target:
+      kind: Ingress
+      name: ibn-sina
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: ibn-sina.localtest.me
+      - op: remove
+        path: /spec/tls
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: ibn-sina-api
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3
+  - target:
+      kind: Deployment
+      name: ibn-sina-api
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 200m, memory: 512Mi}
+images:
+  - name: ibn-sina-api  # built locally and loaded into the cluster (kind load docker-image ibn-sina-api:dev)
+    newTag: dev
