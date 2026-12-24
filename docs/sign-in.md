@@ -94,4 +94,6 @@ token while a new sign-in still works. The same job then clicks through the web 
 (`e2e/test_signin.py`): Sign in, Keycloak's own login form, back on the page as `ana` (analyst, cleared SECRET)
 with the code gone from the address bar, an upload and a cited answer, Sign out ending Keycloak's session and
 revoking the token (a request with it is refused, and signing in again asks for the password); and `vic`
-(viewer) refused an upload. A forged callback is still checked only in the simulated browser.
+(viewer) refused an upload. It also revokes the page's token behind its back (as signing out in another tab would) and checks that the
+next request tells the analyst their sign-in has ended and offers Sign in, rather than carrying on as anonymous:
+`/api/whoami` answers 401 to a token that was sent and refused, where it used to answer as anonymous. A forged callback is still checked only in the simulated browser.

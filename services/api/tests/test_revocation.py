@@ -49,7 +49,7 @@ def test_sign_out_revokes_only_that_token(oidc):
     assert oidc.get("/api/whoami", headers=H(a1)).json()["user"] == "ana"
     assert oidc.post("/api/auth/logout", headers=H(a1)).json() == {"revoked": True}
     assert oidc.get("/api/documents", headers=H(a1)).status_code == 401
-    assert oidc.get("/api/whoami", headers=H(a1)).json()["user"] == "anonymous"  # public route, token ignored
+    assert oidc.get("/api/whoami", headers=H(a1)).status_code == 401  # a refused token is reported, not ignored
     assert oidc.get("/api/documents", headers=H(a2)).status_code == 200  # another session of ana's still works
     assert oidc.post("/api/auth/logout").status_code == 401
     actions = [r["action"] for r in oidc.services.audit.records()]
