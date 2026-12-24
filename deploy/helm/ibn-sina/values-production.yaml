@@ -1,0 +1,29 @@
+# Production: your Postgres, Keycloak and TLS. Create the Secrets first (docs/kubernetes.md), then
+#   helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina --create-namespace -f deploy/helm/ibn-sina/values-production.yaml
+image:
+  repository: registry.example.internal/ibn-sina-api
+  tag: "0.1.0"
+replicaCount: 3
+environment: production
+auth:
+  mode: oidc
+  oidc:
+    issuer: https://sso.example.internal/realms/ibn-sina
+telemetry:
+  otlpEndpoint: http://otel-collector.observability.svc.cluster.local:4318
+secrets:
+  existingSecret: ibn-sina-secrets   # IBN_SINA_DATABASE_URL, IBN_SINA_BRIEFING_SIGNING_PASSWORD
+postgresql:
+  enabled: false
+autoscaling:
+  minReplicas: 3
+podDisruptionBudget:
+  minAvailable: 2
+ingress:
+  enabled: true
+  className: nginx
+  host: ibn-sina.example.internal
+  tlsSecret: ibn-sina-tls
+networkPolicy:
+  egress:
+    enabled: true

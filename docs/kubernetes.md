@@ -1,7 +1,8 @@
 # Kubernetes
 
-`deploy/k8s` runs Ibn Sina on Kubernetes with kustomize (`kubectl apply -k`). The Docker Compose overlay
-(docs/deploy.md) stays the single-host reference; this is for clusters, several API replicas and GPU nodes.
+Two ways to run Ibn Sina on Kubernetes, built from the same design: kustomize overlays in `deploy/k8s`
+(`kubectl apply -k`) and a Helm chart in `deploy/helm/ibn-sina` (see "Helm" below). The Docker Compose overlay
+(docs/deploy.md) stays the single-host reference; these are for clusters, several API replicas and GPU nodes.
 
 ```
 deploy/k8s/
@@ -68,17 +69,38 @@ and telemetry address must be private; in-cluster names like `*.svc.cluster.loca
 volumes (`ibn-sina-model-weights`, `ibn-sina-guard-weights`) with the Hugging Face cache once; the pods run with
 `HF_HUB_OFFLINE=1`. The 70B model is set for 2 GPUs with 80 GB each, as in docker-compose.yml.
 
+## Helm
+
+```sh
+scripts/k8s-dev-secrets.sh                                    # trial: a shared development signing key
+helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina --set image.tag=dev --set secrets.signingPassword=ibn-sina-dev
+
+# production (create ibn-sina-secrets, ibn-sina-signing-key and ibn-sina-tls first, as above)
+helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina -f deploy/helm/ibn-sina/values-production.yaml
+# air-gapped with GPUs: add  -f deploy/helm/ibn-sina/values-gpu.yaml
+```
+
+The chart makes the same objects as the overlays (API Deployment, Service, HPA, PodDisruptionBudget,
+NetworkPolicies, optional Ingress, Postgres, vLLM and Llama Guard) with the same security settings. `values.yaml`
+documents every value: `auth.mode` and `auth.oidc.*`, `airGap`, `telemetry.otlpEndpoint`, `config` for any other
+non-secret setting, `secrets.existingSecret` for your own Secret, `postgresql.enabled` for the in-cluster database,
+`vllm.enabled` and `llamaGuard.enabled`, `networkPolicy.egress.enabled`. A config change rolls the pods (the
+Deployment carries a checksum of its ConfigMap); model weight volumes are kept on uninstall. Name the release
+`ibn-sina` to get the object names used throughout this guide (`ibn-sina-api`, `ibn-sina-db`).
+
 ## Tested
 
-CI (`kubernetes` job): every overlay builds and passes `kubeconform -strict` against Kubernetes 1.31; both
+CI (`kubernetes` job): the chart passes `helm lint --strict` and its rendered output passes kubeconform with
+the trial, production and GPU values; every overlay builds and passes `kubeconform -strict` against Kubernetes 1.31; both
 production overlays pass `ibn-sina check-config` in the real image; and the dev overlay is deployed on a kind
 cluster and checked by `scripts/k8s_smoke.sh`: two API replicas ready, running as uid 1000 with a read-only root
 filesystem; ready and healthy through the Service; samples ingested and a cited answer; a signed briefing rendered
 by one replica that each replica downloads and verifies; and a rolling restart after which the documents are still
-there.
+there. The job then removes that deployment, installs the Helm chart instead and runs the same checks on it.
 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
 CI), the HPA has not scaled under load (kind has no metrics-server), the egress policy hasn't been exercised
-against a CNI that enforces egress, and the GPU components have never started (no GPUs). There is no Helm chart.
+against a CNI that enforces egress, and the GPU components have never started (no GPUs). The chart is not
+published to a chart repository; install it from the repository.

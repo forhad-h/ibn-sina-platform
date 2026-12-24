@@ -1,0 +1,10 @@
+apiVersion: v2
+name: ibn-sina
+description: Ibn Sina, AI decision support for intelligence analysis (API, chat UI, briefings), with optional in-cluster Postgres, vLLM and Llama Guard
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/forhad-h/ibn-sina-platform
+sources:
+  - https://github.com/forhad-h/ibn-sina-platform
+keywords: [rag, intelligence, llm, briefings]
