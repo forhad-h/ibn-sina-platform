@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks that Ibn Sina's telemetry arrives through the shared OpenTelemetry Collector in OpenObserve.
 
-The stack is al-Idrisi's (Plan 07, ``infra/docker-compose.observability.yml``): the Collector on :4318 forwards
-to OpenObserve on :5080. Start Ibn Sina with ``OTEL_EXPORTER_OTLP_ENDPOINT`` pointing at the Collector, then run
+The stack is bayt-al-hikma's ``infra/observability`` (first built in al-Idrisi Plan 07; ``scripts/fetch_bayt.sh``
+and ``deploy/compose.observability.yml``): the Collector on :4318 forwards to OpenObserve on :5080. Start Ibn Sina with ``OTEL_EXPORTER_OTLP_ENDPOINT`` pointing at the Collector, then run
 this. It uploads the sample documents, asks questions through chat and the research assistant, and then checks in
 OpenObserve that:
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -65,8 +66,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8000")
     ap.add_argument("--openobserve", default="http://localhost:5080")
-    ap.add_argument("--user", default="admin@idrisi.local")
-    ap.add_argument("--password", default="Idrisi-dev-2026!")
+    ap.add_argument("--user", default=os.environ.get("OPENOBSERVE_USER", "admin@platform.local"))
+    ap.add_argument("--password", default=os.environ.get("OPENOBSERVE_PASSWORD", "Platform-dev-2026!"))
     ap.add_argument("--org", default="default")
     ap.add_argument("--samples", default=str(Path(__file__).resolve().parent.parent / "samples"))
     ap.add_argument("--timeout", type=float, default=120)

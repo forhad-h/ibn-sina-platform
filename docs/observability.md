@@ -21,9 +21,19 @@ Only the standard OpenTelemetry variables:
 With none of them set, nothing is exported and the instrumentation costs next to nothing. Every span and metric
 carries `service.name`, `service.version`, `service.namespace=ibn-sina` and `deployment.environment.name` (and
 the older `deployment.environment`), the same attributes the other four platforms report, so one Collector and
-one set of dashboards serve all five. The shared Collector stack is al-Idrisi's (Plan 07,
-`infra/docker-compose.observability.yml`: the OpenTelemetry Collector forwarding to OpenObserve). Point
-`OTEL_EXPORTER_OTLP_ENDPOINT` at its Collector (`http://<host>:4318`); Ibn Sina needs nothing else from it.
+one set of dashboards serve all five. The shared Collector stack ships in bayt-al-hikma (`infra/observability/`,
+0.11.0; first built in al-Idrisi Plan 07): the OpenTelemetry Collector forwarding to OpenObserve. Ibn Sina takes it
+from the pinned release rather than copying it:
+
+```sh
+scripts/fetch_bayt.sh            # bayt-al-hikma 0.11.0 into vendor/ (BAYT_AL_HIKMA_VERSION to change)
+OBS_PLATFORM=ibn-sina docker compose -f docker-compose.yml -f deploy/compose.observability.yml up -d
+```
+
+`deploy/compose.observability.yml` includes the shared compose file and points the API at its Collector;
+OpenObserve's UI is on http://localhost:5080 (dev login `admin@platform.local` / `Platform-dev-2026!`, or set
+`OPENOBSERVE_USER` / `OPENOBSERVE_PASSWORD`). Elsewhere, point `OTEL_EXPORTER_OTLP_ENDPOINT` at any Collector
+(`http://<host>:4318`); Ibn Sina needs nothing else from it.
 
 In air-gap mode the Collector must be on a private address; a public endpoint is refused at start-up.
 `/api/health` shows the exporter in use.
@@ -66,9 +76,10 @@ assistant and checks that none of their words, names or ids appear in any span a
 asks questions through chat and the research assistant, and then checks in OpenObserve that the spans arrived
 (request, `rag.ask`, `rag.retrieve`, `agent.run`, `execute_tool ...`) with `service.namespace=ibn-sina`, that the
 metrics arrived (`http_server_request_duration`, `ibn_sina_answers`, `ibn_sina_agent_tool_calls`), and that none
-of the questions' words, entity names or conversation ids are stored in any span. The CI job `telemetry` starts
-al-Idrisi's stack from a pinned commit and runs it on every change; bump `IDRISI_COMMIT` in the workflow to follow
-changes to the shared stack.
+of the questions' words, entity names or conversation ids are stored in any span. The CI job `telemetry` fetches
+bayt-al-hikma's release, starts Ibn Sina in its container with `deploy/compose.observability.yml`, and runs the
+check on every change; bump the version in `scripts/fetch_bayt.sh` to follow the shared stack. Until bayt-al-hikma
+0.11.0 the job used al-Idrisi's copy of the same stack from a pinned commit.
 
 ## What is tested
 

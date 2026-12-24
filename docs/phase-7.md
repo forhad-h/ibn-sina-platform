@@ -76,21 +76,30 @@ Every AI action and every change is recorded:
 Questions and answers are stored as SHA-256 digests. The log proves what was asked and answered without
 becoming a second copy of classified text.
 
-Record format (a candidate shared format for bayt-al-hikma, where the reuse guide places the audit log that
-al-Idrisi Plan 16 and Nizam Plan 15 will build):
+Record format: bayt-al-hikma's shared audit log (`/audit`, 0.9.0), the one al-Idrisi Plan 16 and Nizam Plan 15
+use, so the TypeScript platforms verify Ibn Sina's chain with the same code:
 
 ```json
 {"seq": 42, "at": "2026-12-23T04:05:06.789+00:00",
  "actor": {"user": "ana", "roles": ["analyst"], "method": "token", "clearance": "SECRET"},
  "action": "ai.agent", "target": "<conversation id>", "outcome": "verified",
  "details": {"question_sha256": "...", "answer_sha256": "...", "tools": [...], "cited": [...]},
- "prev": "<hash of record 41, or 64 zeros for the first>",
- "hash": "<sha256 of the canonical JSON of every field except hash>"}
+ "prev": "<hash of record 41, or null for the first>",
+ "hash": "sha256(prev + \"\\n\" + canonicalJson(every field except prev and hash)), hex"}
 ```
 
-Canonical JSON means keys sorted, no spaces, UTF-8 (`json.dumps(..., sort_keys=True, separators=(",", ":"),
-ensure_ascii=False)`). Records are appended under a Postgres advisory lock, so the chain has one order across
-processes. A trigger refuses any `UPDATE` or `DELETE` on `audit_log`. `GET /api/audit/verify` (or
+`canonicalJson` is bayt-al-hikma's: keys sorted at every level, no spaces, numbers and strings written as
+JavaScript writes them. `security/audit.py` reproduces it byte for byte; the tests check it against values that
+bayt-al-hikma 0.11.0 itself produced (`tests/fixtures/bayt_audit_vectors.jsonl`), and the CI docker job exports
+the chain from a running server after the load test (`ibn-sina audit export`, or `GET /api/audit/export`) and has
+bayt-al-hikma's own `verifyAuditChain` check it, then checks that it catches a changed and a removed record
+(`scripts/verify_audit_with_bayt.mjs`). The export gives `rows` of `{prevHash, hash, record}` and an `anchor`.
+
+Chains written before this format (Ibn Sina's own: each hash over the whole record with `prev`, the first `prev`
+64 zeros) still verify. Earlier-format records may open a chain; the first shared-format record links to the last
+of them, and the export starts there with that hash as its `anchor`. Once the shared format starts, an
+earlier-format record is refused. Records are appended under a Postgres advisory lock, so the chain has one order
+across processes. A trigger refuses any `UPDATE` or `DELETE` on `audit_log`. `GET /api/audit/verify` (or
 `ibn-sina audit verify`) walks the chain and names the first record that was changed, removed or relinked, and
 it returns the latest hash so that hash can be anchored elsewhere. The tests tamper with records in memory and
 in Postgres (with the trigger switched off), and verification catches both.

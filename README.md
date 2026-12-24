@@ -145,7 +145,7 @@ Anomalies: `GET /api/anomalies?since=&until=&types=&bbox=&min_severity=&asset=`,
 Workflows: `POST /api/workflows` (`{"question"}`, runs in the background), `GET /api/workflows/{id}/stream`
 (server-sent events), `GET /api/workflows/{id}`, `POST /api/workflows/{id}/review`
 (`{"decisions": {"COA-1": "approve"}, "edits", "note", "reviewer", "action": "finalize" | "reject"}`).
-Security: `GET /api/whoami`, `GET /api/audit?after=`, `GET /api/audit/verify`; with auth on, send
+Security: `GET /api/whoami`, `GET /api/audit?after=`, `GET /api/audit/verify`, `GET /api/audit/export` (bayt-al-hikma's audit format); with auth on, send
 `Authorization: Bearer <token>`.
 
 ---
