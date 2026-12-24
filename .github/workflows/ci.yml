@@ -208,7 +208,7 @@ jobs:
       - name: Schema-check every overlay
         run: |
           for o in dev production production-gpu; do kustomize build deploy/k8s/overlays/$o > /tmp/$o.yaml; done
-          kubeconform -strict -summary -kubernetes-version 1.31.0 /tmp/dev.yaml /tmp/production.yaml /tmp/production-gpu.yaml
+          scripts/kubeconform.sh /tmp/dev.yaml /tmp/production.yaml /tmp/production-gpu.yaml
       - uses: azure/setup-helm@v4
         with:
           version: v3.19.0
@@ -222,7 +222,7 @@ jobs:
           helm template ibn-sina $chart -n ibn-sina -f $chart/values-production.yaml > /tmp/helm-production.yaml
           helm template ibn-sina $chart -n ibn-sina -f $chart/values-production.yaml -f $chart/values-gpu.yaml \
             > /tmp/helm-gpu.yaml
-          kubeconform -strict -summary -kubernetes-version 1.31.0 /tmp/helm-trial.yaml /tmp/helm-production.yaml \
+          scripts/kubeconform.sh /tmp/helm-trial.yaml /tmp/helm-production.yaml \
             /tmp/helm-gpu.yaml
       - name: Build the API image
         run: docker build -f services/api/Dockerfile -t ibn-sina-api:dev .
