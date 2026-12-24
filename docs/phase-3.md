@@ -126,5 +126,6 @@ acronyms, Jaro-Winkler; `entities/normalize.py`), and the feed record format (`e
 
 - GLiNER, spaCy and Claude extractors and the Wikidata linker are tested with stand-ins only: model downloads
   and API keys aren't available in this environment.
-- The Entities tab is driven in Chromium in CI (search, dossier, evidence panel; e2e/test_browser.py); the graph's
+- The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel;
+  e2e/test_browser.py); the graph's
   clicks are still checked only with jsdom.
