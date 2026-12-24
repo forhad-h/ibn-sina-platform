@@ -168,7 +168,8 @@ jobs:
             redteam-report.json
 
   keycloak:
-    # Sign-in against a real Keycloak with the development realm: login form, PKCE, roles, clearance, refresh.
+    # Sign-in against a real Keycloak with the development realm: login form, PKCE, roles, clearance, refresh;
+    # then the same in Chromium through the web page (e2e/test_signin.py).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -194,6 +195,32 @@ jobs:
         env:
           IBN_SINA_TEST_KEYCLOAK_URL: http://localhost:8080
         run: pytest -q tests/test_keycloak.py
+      - name: Install Playwright and Chromium
+        run: |
+          pip install pytest-playwright
+          python -m playwright install --with-deps chromium
+      - name: Sign in through Keycloak's login page in a real browser
+        env:
+          IBN_SINA_STORE: memory
+          IBN_SINA_EMBEDDINGS_PROVIDER: hash
+          IBN_SINA_LLM_PROVIDER: extractive
+          IBN_SINA_DATA_DIR: /tmp/ibn-sina-data
+          IBN_SINA_AUTH: oidc
+          IBN_SINA_OIDC_ISSUER: http://localhost:8080/realms/ibn-sina
+          IBN_SINA_OIDC_AUDIENCE: ibn-sina-api
+          IBN_SINA_OIDC_CLIENT_ID: ibn-sina-web
+          IBN_SINA_E2E_OIDC_URL: http://localhost:8000
+        run: |
+          (cd services/api && uvicorn ibn_sina.main:app --port 8000 > /tmp/api.log 2>&1 &)
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/api/health >/dev/null 2>&1 && break; sleep 1; done
+          pytest e2e/test_signin.py -q --browser chromium
+      - if: failure()
+        run: cat /tmp/api.log || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: signin-screenshots
+          path: e2e-artifacts/
 
   kubernetes:
     # deploy/k8s on a real cluster (kind): the dev overlay with two API replicas and Postgres, checked end to end by
