@@ -10,7 +10,8 @@ OpenObserve that:
    call, agent.run, execute_tool) and the shared resource attributes (``service.namespace=ibn-sina``);
 2. the metrics arrived (request duration, answers, tool calls);
 3. none of the words of the questions, the entity names in them, or the conversation ids are stored anywhere in
-   the traces.
+   the traces or logs;
+4. the API's logs arrived as message templates, without the values filled into them.
 
     python scripts/telemetry_smoke.py --api http://localhost:8000 --openobserve http://localhost:5080
 
@@ -60,6 +61,10 @@ def upload(api: str, path: Path) -> None:
             f"Content-Type: application/octet-stream\r\n\r\n").encode() + path.read_bytes() + \
         f"\r\n--{boundary}--\r\n".encode()
     request(f"{api}/api/documents", body, {"Content-Type": f"multipart/form-data; boundary={boundary}"}, "POST")
+
+
+STARTED_TEMPLATE = "Ibn Sina %s started: store %s, model %s, auth %s"
+STARTED = "Ibn Sina %s started"
 
 
 def main() -> None:
@@ -136,6 +141,23 @@ def main() -> None:
     if missing:
         fail(f"metrics missing in OpenObserve: {missing} (found {sorted(streams)})")
     ok(f"metrics in OpenObserve: {', '.join(METRICS)}")
+
+    logs: list[dict] = []
+    while time.time() < deadline:
+        logs = search("SELECT * FROM \"default\" WHERE service_name = 'ibn-sina-api'", "logs")
+        if any(STARTED in str(h.get("body")) for h in logs):
+            break
+        time.sleep(5)
+    if not any(STARTED in str(h.get("body")) for h in logs):
+        fail(f"the API's start-up log record is missing in OpenObserve ({len(logs)} log records found)")
+    started = next(h for h in logs if STARTED in str(h.get("body")))
+    if started.get("body") != STARTED_TEMPLATE:
+        fail(f"a log record carried its values, not its template: {started.get('body')!r}")
+    blob = json.dumps(logs)
+    leaks = [w for w in SECRET_WORDS + ids if w in blob]
+    if leaks:
+        fail(f"classified content reached the logs: {leaks}")
+    ok(f"{len(logs)} log records from ibn-sina-api in OpenObserve, as templates without values, none classified")
 
 
 if __name__ == "__main__":

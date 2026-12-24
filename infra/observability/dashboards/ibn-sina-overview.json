@@ -1,7 +1,7 @@
 {
   "version": 5,
   "title": "Ibn Sina overview",
-  "description": "API traffic, latency and errors, answers and how many lacked sources, model latency and the research assistant's tools. Imported by scripts/import_dashboards.sh (bayt-al-hikma's dashboards.mjs).",
+  "description": "API traffic, latency and errors, answers and how many lacked sources, model latency the research assistant's tools, and the API's logs. Imported by scripts/import_dashboards.sh (bayt-al-hikma's dashboards.mjs).",
   "tabs": [
     {
       "tabId": "default",
@@ -498,6 +498,129 @@
             "w": 12,
             "h": 9,
             "i": 8
+          },
+          "htmlContent": "",
+          "markdownContent": ""
+        },
+        {
+          "id": "panel_9",
+          "type": "bar",
+          "title": "Log records per minute",
+          "description": "Ibn Sina's own logs and uvicorn's error log, INFO and above, by severity (templates only, no values).",
+          "config": {
+            "show_legends": true,
+            "legends_position": null,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 minute') AS x_axis_1, SUM(CASE WHEN severity IN ('ERROR', 'CRITICAL') THEN 1 ELSE 0 END) AS y_axis_1, SUM(CASE WHEN severity = 'WARNING' THEN 1 ELSE 0 END) AS y_axis_2, SUM(CASE WHEN severity = 'INFO' THEN 1 ELSE 0 END) AS y_axis_3 FROM \"default\" WHERE service_name = 'ibn-sina-api' GROUP BY x_axis_1 ORDER BY x_axis_1",
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "Time",
+                    "alias": "x_axis_1",
+                    "column": "x_axis_1",
+                    "color": null
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "Errors",
+                    "alias": "y_axis_1",
+                    "column": "y_axis_1",
+                    "color": "#c23531",
+                    "aggregationFunction": "count"
+                  },
+                  {
+                    "label": "Warnings",
+                    "alias": "y_axis_2",
+                    "column": "y_axis_2",
+                    "color": "#e6a23c",
+                    "aggregationFunction": "count"
+                  },
+                  {
+                    "label": "Info",
+                    "alias": "y_axis_3",
+                    "column": "y_axis_3",
+                    "color": "#5960b2",
+                    "aggregationFunction": "count"
+                  }
+                ],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 36,
+            "w": 12,
+            "h": 9,
+            "i": 9
+          },
+          "htmlContent": "",
+          "markdownContent": ""
+        },
+        {
+          "id": "panel_10",
+          "type": "table",
+          "title": "Latest warnings and errors",
+          "description": "Newest 50 warnings and errors with all their fields: the message template, the logger and code location, exception_type when one was raised, and trace_id when it happened in a request.",
+          "config": {
+            "show_legends": true,
+            "legends_position": null,
+            "decimals": 2
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT * FROM \"default\" WHERE service_name = 'ibn-sina-api' AND severity IN ('WARNING', 'ERROR', 'CRITICAL') ORDER BY _timestamp DESC LIMIT 50",
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "logs",
+                "x": [],
+                "y": [],
+                "z": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1,
+                "limit": 0,
+                "min": 0,
+                "max": 100
+              }
+            }
+          ],
+          "layout": {
+            "x": 12,
+            "y": 36,
+            "w": 12,
+            "h": 9,
+            "i": 10
           },
           "htmlContent": "",
           "markdownContent": ""
