@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS briefings (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   generated_by UUID
 );
+-- Rendered briefing files, when IBN_SINA_ARTIFACT_STORE=postgres (several API replicas, e.g. on Kubernetes).
+CREATE TABLE IF NOT EXISTS briefing_artifacts (
+  key TEXT PRIMARY KEY,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 ALTER TABLE briefings ADD COLUMN IF NOT EXISTS template TEXT;
 ALTER TABLE briefings ADD COLUMN IF NOT EXISTS request JSONB;
 ALTER TABLE briefings ADD COLUMN IF NOT EXISTS content JSONB;

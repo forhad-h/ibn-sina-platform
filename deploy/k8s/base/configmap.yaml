@@ -1,0 +1,18 @@
+# Settings that aren't secret. Secrets (database URL, signing key password, API keys) come from the
+# ibn-sina-secrets Secret; the signing key file from ibn-sina-signing-key. Every setting: services/api config.py.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ibn-sina-config
+data:
+  IBN_SINA_STORE: postgres
+  # Several replicas share one database, so briefing files live there too (not on a pod's disk).
+  IBN_SINA_ARTIFACT_STORE: postgres
+  IBN_SINA_BRIEFING_SIGNING_KEY: /var/run/ibn-sina/signing/signer.p12
+  # Every replica may run the briefing scheduler: the store hands each due occurrence to one of them.
+  IBN_SINA_SCHEDULER_ENABLED: "true"
+  # One uvicorn worker per pod: Kubernetes scales pods, and the CPU limit below is per pod.
+  WEB_CONCURRENCY: "1"
+  IBN_SINA_DB_POOL_SIZE: "10"
+  XDG_CACHE_HOME: /tmp/cache
+  IBN_SINA_DATA_DIR: /tmp/data

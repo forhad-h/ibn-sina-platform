@@ -1,0 +1,18 @@
+# Production on your own GPUs, nothing leaving the cluster: the production overlay plus Llama 3.3 70B (vLLM) for
+# answers and Llama Guard 3 for the safety check. Fill the weight volumes first (docs/kubernetes.md), then:
+#   kubectl apply -k deploy/k8s/overlays/production-gpu
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ibn-sina
+resources:
+  - ../production
+components:
+  - ../../components/vllm
+  - ../../components/llama-guard
+configMapGenerator:
+  - name: ibn-sina-config
+    behavior: merge
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - IBN_SINA_AIR_GAP=true

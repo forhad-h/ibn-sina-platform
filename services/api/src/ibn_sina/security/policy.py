@@ -27,6 +27,7 @@ DEFAULT_ROLES: dict[str, list[str]] = {
 # (methods, path pattern, permission). First match wins; an /api path that matches nothing needs "admin".
 ROUTES: list[tuple[set[str], str, str]] = [
     ({"GET"}, r"/api/health", "public"),
+    ({"GET"}, r"/api/ready", "public"),
     ({"GET"}, r"/api/whoami", "public"),
     ({"GET"}, r"/api/auth/config", "public"),
     ({"POST"}, r"/api/auth/logout", "authenticated"),

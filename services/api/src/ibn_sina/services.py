@@ -7,7 +7,7 @@ from typing import Any
 
 from ibn_sina.agent import ResearchAgent, build_runner
 from ibn_sina.anomalies import AnomalyService, make_namer
-from ibn_sina.briefing.artifacts import LocalArtifactStore
+from ibn_sina.briefing.artifacts import build_artifact_store
 from ibn_sina.briefing.generator import BriefingGenerator
 from ibn_sina.briefing.service import BriefingService
 from ibn_sina.briefing.signing import BriefingSigner
@@ -93,7 +93,7 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
                             settings.data_dir) if settings.briefing_sign else None
     briefings = BriefingService(
         store, BriefingGenerator(store, retriever, writer or writer_for(llm)),
-        LocalArtifactStore(settings.data_dir), signer, watermark=settings.briefing_watermark, pdf=pdf,
+        build_artifact_store(settings, store), signer, watermark=settings.briefing_watermark, pdf=pdf,
     )
     positions = build_position_store(store)
     anomalies = AnomalyService(positions, make_namer(entities))

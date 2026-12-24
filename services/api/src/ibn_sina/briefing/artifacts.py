@@ -1,5 +1,6 @@
-"""Where rendered briefing files live. Local disk today; the interface matches what an S3/MinIO store
-(README section 3) would need, so swapping one in is a matter of implementing three methods."""
+"""Where rendered briefing files live: local disk (one host), or Postgres when several API replicas share one
+database (Kubernetes), so any replica can serve a briefing another rendered. The interface matches what an
+S3/MinIO store (README section 3) would need, so swapping one in is a matter of implementing three methods."""
 
 from __future__ import annotations
 
@@ -40,3 +41,38 @@ class LocalArtifactStore:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+
+class PgArtifactStore:
+    """Briefing files in the ``briefing_artifacts`` table (a few hundred KB each), shared by every replica."""
+
+    def __init__(self, pool) -> None:
+        self._pool = pool
+
+    def save(self, briefing_id: str, created_at: datetime, data: bytes, extension: str) -> str:
+        key = f"briefings/{created_at:%Y/%m}/{briefing_id}.{extension}"
+        with self._pool.connection() as conn:
+            conn.execute("INSERT INTO briefing_artifacts (key, data) VALUES (%s, %s) "
+                         "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data", (key, data))
+        return key
+
+    def load(self, key: str) -> bytes:
+        with self._pool.connection() as conn:
+            row = conn.execute("SELECT data FROM briefing_artifacts WHERE key = %s", (key,)).fetchone()
+        if row is None:
+            raise FileNotFoundError(key)
+        return bytes(row["data"])
+
+    def delete(self, key: str) -> None:
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM briefing_artifacts WHERE key = %s", (key,))
+
+
+def build_artifact_store(settings, store) -> ArtifactStore:
+    kind = settings.artifact_store
+    pool = getattr(store, "pool", None)
+    if kind == "postgres":
+        if pool is None:
+            raise ValueError("IBN_SINA_ARTIFACT_STORE=postgres needs IBN_SINA_STORE=postgres")
+        return PgArtifactStore(pool)
+    return LocalArtifactStore(settings.data_dir)

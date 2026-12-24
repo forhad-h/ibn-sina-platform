@@ -1,6 +1,7 @@
 """Integration tests against a real Postgres with pgvector. Set IBN_SINA_TEST_DATABASE_URL to run them."""
 
 import os
+from pathlib import Path
 
 import pytest
 from conftest import SAMPLES, memory_settings
@@ -21,7 +22,7 @@ def pg():
         conn.execute("DROP TABLE IF EXISTS messages, conversations, document_chunks, documents, eval_runs, "
                      "briefings, briefing_schedules, schema_meta, entity_relation_evidence, entity_mentions, "
                      "entity_feed_records, entity_overrides, entities, position_events, anomaly_feedback, "
-                     "workflow_events, workflow_runs, audit_log, revoked_tokens CASCADE")
+                     "workflow_events, workflow_runs, audit_log, revoked_tokens, briefing_artifacts CASCADE")
     svc = build_services(memory_settings(store="postgres", database_url=URL))
     yield svc
     svc.close()
@@ -307,3 +308,24 @@ def test_several_processes_can_create_the_schema_at_once():
             list(pool.map(start, range(6)))  # raises if any start failed
     with psycopg.connect(URL, autocommit=True) as conn:
         conn.execute("DROP DATABASE IF EXISTS ibnsina_concurrent_start WITH (FORCE)")
+
+
+def test_briefing_files_in_postgres_are_shared_by_replicas(pg):
+    """Two API processes on one database (two Kubernetes replicas): a briefing one renders, the other serves."""
+    from ibn_sina.services import build_services
+
+    settings = memory_settings(store="postgres", database_url=URL, artifact_store="postgres",
+                               briefing_signing_key="", data_dir=str(Path(pg.settings.data_dir)))
+    first, second = build_services(settings, pdf=False), build_services(settings, pdf=False)
+    try:
+        first.ingestor.ingest_bytes("v.md", (SAMPLES / "msma-vessel-reporting-policy.md").read_bytes())
+        from ibn_sina.briefing.models import BriefingRequest
+
+        record = first.briefings.create(BriefingRequest(topic="dark vessels in the strait"))
+        data = second.briefings.file(second.briefings.get(record.id))
+        assert data and data == first.briefings.file(record)
+        with pg.store.pool.connection() as conn:
+            assert conn.execute("SELECT count(*) AS n FROM briefing_artifacts").fetchone()["n"] == 1
+    finally:
+        first.close()
+        second.close()

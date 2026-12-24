@@ -1,0 +1,77 @@
+# 2 GPUs with 80 GB each (tensor parallel), as in docker-compose.yml; raise both for longer contexts or more
+# users.
+# Weights come from a volume you fill once (HF_HUB_OFFLINE=1 keeps air-gapped clusters from reaching out); set
+# the claim's size and class for your cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ibn-sina-vllm
+spec:
+  selector:
+    app.kubernetes.io/name: ibn-sina-vllm
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ibn-sina-vllm
+  labels:
+    app.kubernetes.io/name: ibn-sina-vllm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ibn-sina-vllm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ibn-sina-vllm
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest  # pin the version you have tested
+          args: ["--model", "meta-llama/Llama-3.3-70B-Instruct", "--tensor-parallel-size", "2",
+                 "--max-model-len", "32768", "--enable-auto-tool-choice", "--tool-call-parser", "llama3_json"]
+          env:
+            - name: HF_HUB_OFFLINE
+              value: "1"
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 10
+            failureThreshold: 90
+          resources:
+            limits:
+              nvidia.com/gpu: 2
+          volumeMounts:
+            - name: weights
+              mountPath: /root/.cache/huggingface
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: weights
+          persistentVolumeClaim:
+            claimName: ibn-sina-model-weights
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ibn-sina-model-weights
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 200Gi

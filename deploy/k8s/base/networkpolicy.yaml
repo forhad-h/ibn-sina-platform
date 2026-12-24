@@ -1,0 +1,15 @@
+# Only HTTP on 8000 reaches the API pods. Outbound traffic is left to the overlay: production narrows it to the
+# database, the identity provider, the model servers and the Collector (air-gapped sites allow nothing else).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ibn-sina-api-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ibn-sina-api
+  policyTypes: ["Ingress"]
+  ingress:
+    - ports:
+        - port: 8000
+          protocol: TCP

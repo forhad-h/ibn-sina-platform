@@ -1,0 +1,15 @@
+# Llama 3.3 70B on your own GPUs behind vLLM's OpenAI-compatible API (docs/phase-6.md, docs/kubernetes.md).
+# Add to an overlay:  components: [../../components/vllm]
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - vllm.yaml
+configMapGenerator:
+  - name: ibn-sina-config
+    behavior: merge
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - IBN_SINA_LLM_PROVIDER=vllm
+      - IBN_SINA_VLLM_URL=http://ibn-sina-vllm:8000/v1
+      - IBN_SINA_VLLM_MODEL=meta-llama/Llama-3.3-70B-Instruct

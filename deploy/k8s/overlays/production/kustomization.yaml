@@ -1,0 +1,63 @@
+# Production: your Postgres (with pgvector), your OIDC provider (Keycloak), TLS, narrowed outbound traffic.
+# Before applying, create the two Secrets this overlay expects (never commit them):
+#   kubectl -n ibn-sina create secret generic ibn-sina-secrets \
+#     --from-literal=IBN_SINA_DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/ibnsina \
+#     --from-literal=IBN_SINA_BRIEFING_SIGNING_PASSWORD=...
+#   kubectl -n ibn-sina create secret generic ibn-sina-signing-key --from-file=signer.p12=your-org-key.p12
+#   kubectl -n ibn-sina create secret tls ibn-sina-tls --cert=... --key=...
+# Then set your host names below and run: kubectl apply -k deploy/k8s/overlays/production
+# The API refuses to start while a setting is still a development default; see docs/kubernetes.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ibn-sina
+resources:
+  - ../../base
+  - egress.yaml
+configMapGenerator:
+  - name: ibn-sina-config
+    behavior: merge
+    options:
+      disableNameSuffixHash: true
+    literals:
+      - IBN_SINA_ENVIRONMENT=production
+      - IBN_SINA_AUTH=oidc
+      - IBN_SINA_OIDC_ISSUER=https://sso.example.internal/realms/ibn-sina
+      - IBN_SINA_OIDC_AUDIENCE=ibn-sina-api
+      - IBN_SINA_OIDC_CLIENT_ID=ibn-sina-web
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.observability.svc.cluster.local:4318
+patches:
+  - target:
+      kind: Deployment
+      name: ibn-sina-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: ibn-sina-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+  - target:
+      kind: PodDisruptionBudget
+      name: ibn-sina-api
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 2
+  - target:
+      kind: Ingress
+      name: ibn-sina
+    patch: |-
+      - op: replace
+        path: /spec/rules/0/host
+        value: ibn-sina.example.internal
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: ibn-sina.example.internal
+images:
+  - name: ibn-sina-api  # build services/api/Dockerfile, push it to your registry, and pin that version here
+    newName: registry.example.internal/ibn-sina-api
+    newTag: "0.1.0"
