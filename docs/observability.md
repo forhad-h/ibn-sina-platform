@@ -118,7 +118,7 @@ built from the spans above so it needs no extra instrumentation:
 | Latest warnings and errors | the newest 50, with template, logger, code location, exception type and trace |
 
 `scripts/import_dashboards.sh` imports it with bayt-al-hikma's importer (`infra/observability/dashboards.mjs`,
-0.12.0, the same one al-Idrisi uses), replacing any dashboard with the same title; `--verify` also runs every
+0.15.0, the same one al-Idrisi uses), replacing any dashboard with the same title; `--verify` also runs every
 panel's query and fails if one errors or, for the panels that traffic always fills, returns nothing. The CI job
 `telemetry` imports and verifies it after the smoke test, against the data the smoke test just sent. To change the
 dashboard, edit it in OpenObserve, export it as JSON and replace the file.

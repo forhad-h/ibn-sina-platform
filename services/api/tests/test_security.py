@@ -226,6 +226,60 @@ def test_oidc_tokens(keys):
     assert auth.authenticate("Bearer " + _jwt(keys, clearance=None)).clearance == "UNCLASSIFIED"
 
 
+def test_oidc_follows_the_shared_token_rules(keys, monkeypatch):
+    """The rules of bayt-al-hikma's /auth module (tests/test_bayt_auth.py checks the verdicts against it in CI)."""
+    auth = _oidc(keys)
+    for typ in ("ID", "Refresh"):  # Keycloak ID and refresh tokens are not access tokens
+        with pytest.raises(AuthError, match="not an access token"):
+            auth.authenticate("Bearer " + _jwt(keys, typ=typ))
+    assert auth.authenticate("Bearer " + _jwt(keys, typ="Bearer")).user == "lt.marrow"
+    p = auth.authenticate("Bearer " + _jwt(keys, realm_access=None, resource_access=None,
+                                          roles="analyst", groups=["reviewer", " "]))
+    assert {"analyst", "reviewer"} == set(p.roles)  # Auth0, Entra ID or Cognito style claims
+    assert auth.authenticate("Bearer " + _jwt(keys, preferred_username=None)).user == "u-1"
+    assert auth.authenticate("Bearer " + _jwt(keys, exp=int(time.time()) - 2)).user  # within 5 s of tolerance
+    with pytest.raises(AuthError) as e:
+        auth.authenticate("Bearer " + _jwt(keys, exp=int(time.time()) - 30))
+    assert e.value.code == "expired"
+    with pytest.raises(AuthError) as e:
+        auth.authenticate("Bearer ")
+    assert e.value.code == "missing"
+    hs = jwt.encode({"iss": "https://kc.example/realms/intel", "aud": "ibn-sina", "sub": "x",
+                     "exp": int(time.time()) + 60}, "secret-secret-secret-secret-secret!", algorithm="HS256")
+    with pytest.raises(AuthError):
+        auth.authenticate("Bearer " + hs)  # only RS256, PS256 and ES256
+
+    from ibn_sina.security.auth import DiscoveredJWKS
+
+    def down(*a, **k):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr("httpx.get", down)
+    settings = memory_settings(auth="oidc", oidc_issuer="https://kc.example/realms/intel", oidc_audience="ibn-sina")
+    offline = Authenticator(settings, Policy())
+    assert isinstance(offline.oidc["jwks"], DiscoveredJWKS)
+    with pytest.raises(AuthError) as e:
+        offline.authenticate("Bearer " + _jwt(keys))
+    assert e.value.code == "unavailable"  # the provider's keys, not the caller's token
+
+
+def test_unavailable_key_set_answers_503(monkeypatch, tmp_path):
+
+
+    def down(*a, **k):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr("httpx.get", down)
+    app = create_app(memory_settings(auth="oidc", oidc_issuer="https://kc.example/realms/intel",
+                                     oidc_audience="ibn-sina", data_dir=str(tmp_path)))
+    with TestClient(app) as c:
+        token = "Bearer " + jwt.encode({"sub": "x"}, rsa.generate_private_key(public_exponent=65537, key_size=2048),
+                                       algorithm="RS256")
+        assert c.get("/api/documents", headers={"Authorization": token}).status_code == 503
+        assert c.get("/api/whoami", headers={"Authorization": token}).status_code == 503
+        assert c.get("/api/documents").status_code == 401
+
+
 def test_misconfiguration_is_refused():
     with pytest.raises(ValueError):
         Authenticator(memory_settings(auth="token", api_tokens="[]"), Policy())

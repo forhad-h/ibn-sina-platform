@@ -149,6 +149,16 @@ jobs:
       - name: Shared contracts still match the pinned bayt-al-hikma release
         working-directory: .
         run: python scripts/check_shared_spec.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Sign-in tokens get the same verdict as bayt-al-hikma's shared /auth module
+        working-directory: .
+        run: |
+          scripts/fetch_bayt.sh --node
+          cp scripts/bayt_auth_vectors.mjs vendor/bayt-node/
+          node vendor/bayt-node/bayt_auth_vectors.mjs /tmp/bayt-auth.json
+          cd services/api && IBN_SINA_BAYT_AUTH_VECTORS=/tmp/bayt-auth.json pytest -q tests/test_bayt_auth.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
