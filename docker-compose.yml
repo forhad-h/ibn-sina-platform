@@ -48,7 +48,7 @@ services:
   # Optional sign-in: docker compose --profile keycloak up, then set in .env
   #   IBN_SINA_AUTH=oidc
   #   IBN_SINA_OIDC_ISSUER=http://localhost:8080/realms/ibn-sina
-  #   IBN_SINA_OIDC_JWKS_URL=http://keycloak:8080/realms/ibn-sina/protocol/openid-connect/certs
+  #   IBN_SINA_OIDC_JWKS_URL=http://keycloak:8080/realms/ibn-sina/protocol/openid-connect/certs   (default: OIDC discovery)
   #   IBN_SINA_OIDC_AUDIENCE=ibn-sina-api
   #   IBN_SINA_OIDC_CLIENT_ID=ibn-sina-web
   # and sign in at http://localhost:8000 as ana / ana-dev-password (development realm, see docs/sign-in.md).

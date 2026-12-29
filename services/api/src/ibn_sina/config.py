@@ -99,7 +99,7 @@ class Settings(BaseSettings):
     api_tokens_file: str = ""
     oidc_issuer: str = ""  # e.g. https://keycloak.example/realms/intel
     oidc_audience: str = ""  # the client id tokens are issued for
-    oidc_jwks_url: str = ""  # default: <issuer>/protocol/openid-connect/certs (Keycloak)
+    oidc_jwks_url: str = ""  # default: the jwks_uri from <issuer>/.well-known/openid-configuration
     oidc_clearance_claim: str = "clearance"  # when a token has no such claim, realm roles "clearance-<level>" set it
     # Sign-in from the web page (Authorization Code flow with PKCE, a public client). The endpoints default to
     # Keycloak's paths under the issuer; set them for another identity provider.

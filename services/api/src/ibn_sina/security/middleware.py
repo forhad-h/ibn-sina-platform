@@ -40,8 +40,12 @@ class SecurityMiddleware:
         except AuthError as exc:
             if permission == "public":
                 # Public routes still answer, as anonymous; /api/whoami tells the caller its token was refused.
-                refused = "refused" if headers.get("authorization") else "none"
+                refused = ("none" if not headers.get("authorization")
+                           else "unavailable" if exc.code == "unavailable" else "refused")
                 principal = Principal("anonymous", (), "UNCLASSIFIED", refused, frozenset())
+            elif exc.code == "unavailable":
+                return await _json(send, 503, {"detail": "sign-in check unavailable: the identity provider's keys "
+                                                         "could not be fetched"})
             else:
                 await _audit(services, Principal("unauthenticated", (), "UNCLASSIFIED", "none"), "auth.denied",
                              f"{method} {path}", "denied", {"reason": str(exc)})
