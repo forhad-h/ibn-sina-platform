@@ -29,7 +29,7 @@ IBN_SINA_OIDC_ISSUER=https://keycloak.example/realms/ibn-sina   # exactly the "i
 IBN_SINA_OIDC_AUDIENCE=ibn-sina-api                             # tokens must name the API as audience
 IBN_SINA_OIDC_CLIENT_ID=ibn-sina-web                            # the public client the web page signs in with
 # optional
-IBN_SINA_OIDC_JWKS_URL=http://keycloak:8080/realms/ibn-sina/protocol/openid-connect/certs  # if the API reaches Keycloak by another name
+IBN_SINA_OIDC_JWKS_URL=http://keycloak:8080/realms/ibn-sina/protocol/openid-connect/certs  # default: found through OIDC discovery; set it if the API reaches Keycloak by another name
 IBN_SINA_OIDC_SCOPE=openid profile
 IBN_SINA_OIDC_AUTHORIZATION_URL= / IBN_SINA_OIDC_TOKEN_URL= / IBN_SINA_OIDC_LOGOUT_URL=   # non-Keycloak providers
 ```
@@ -37,10 +37,26 @@ IBN_SINA_OIDC_AUTHORIZATION_URL= / IBN_SINA_OIDC_TOKEN_URL= / IBN_SINA_OIDC_LOGO
 Without `IBN_SINA_OIDC_CLIENT_ID` the API still accepts OIDC bearer tokens (for other services and scripts),
 and the web page falls back to pasting a token.
 
+### How a token is checked
+
+The same way as bayt-al-hikma's shared `/auth` module (0.15.0, from Nizam al-Mulk), so all five platforms accept
+and refuse the same tokens. Ibn Sina is Python, so it follows the module's rules rather than importing it, and CI
+checks the two agree: `scripts/bayt_auth_vectors.mjs` mints tokens with the module's own test issuer and records
+its verdicts, and `tests/test_bayt_auth.py` checks Ibn Sina reaches the same one for each (accepted with the same
+user and roles, or refused for the same reason). The rules:
+
+* signature RS256, PS256 or ES256, from the provider's keys (found through OIDC discovery,
+  `<issuer>/.well-known/openid-configuration`, unless `IBN_SINA_OIDC_JWKS_URL` is set);
+* issuer and audience exactly as configured; expiry and subject required; 5 seconds of clock tolerance;
+* an access token only: an ID or refresh token (`typ` other than `Bearer`) is refused;
+* an expired, revoked or otherwise refused token is 401; if the provider's keys can't be fetched the API answers
+  503 (the check is unavailable, the token may be fine).
+
 ### Roles and clearance
 
-Roles are Keycloak realm roles (`realm_access.roles`), the same claim names Nizam and Ibn al-Haytham use, so one
-realm can serve all three: `viewer`, `analyst`, `reviewer`, `ingest`, `auditor`, `admin` (see
+Roles are Keycloak realm roles (`realm_access.roles`) and this client's roles (`resource_access`), the same claim
+names Nizam and Ibn al-Haytham use, so one realm can serve all three, and a plain `roles` or `groups` claim for
+Auth0, Entra ID or Cognito: `viewer`, `analyst`, `reviewer`, `ingest`, `auditor`, `admin` (see
 `security/policy.py` for what each may do).
 
 Clearance comes from a `clearance` claim if the token has one, otherwise from realm roles named

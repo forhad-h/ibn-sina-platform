@@ -11,12 +11,13 @@ log, which anyone holding the `auditor` role can verify.
 |---|---|---|
 | `none` (default) | development, the demo | every request acts as an unrestricted local user, as before |
 | `token` | small deployments, services, CI | `Authorization: Bearer <token>`; tokens are configured by SHA-256 only, with user, roles and clearance (`ibn-sina token --user ana --role analyst --clearance SECRET` prints an entry) |
-| `oidc` | production | a signed JWT from the identity provider, checked against its keys (JWKS), issuer, audience and expiry |
+| `oidc` | production | a signed access token from the identity provider, checked by bayt-al-hikma's shared rules: keys (JWKS), issuer, audience, expiry, access tokens only (docs/sign-in.md) |
 
 With OIDC:
 
-* roles come from `realm_access.roles` plus this client's `resource_access` roles. These are the claim names
-  Nizam and Ibn al-Haytham use, so one Keycloak realm can serve all three, as the reuse guide asks;
+* roles come from `realm_access.roles` plus this client's `resource_access` roles, and a plain `roles` or
+  `groups` claim. These are the claim names Nizam and Ibn al-Haytham use, so one Keycloak realm can serve all
+  three, as the reuse guide asks;
 * clearance comes from a claim (`IBN_SINA_OIDC_CLEARANCE_CLAIM`, default `clearance`, using the shared
   classification codes);
 * a token without a clearance gets `IBN_SINA_AUTH_DEFAULT_CLEARANCE` (UNCLASSIFIED).

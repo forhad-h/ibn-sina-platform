@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Imports Ibn Sina's saved OpenObserve dashboards (infra/observability/dashboards) into the shared telemetry stack
-# with bayt-al-hikma's importer (infra/observability/dashboards.mjs, 0.12.0). Needs Node 22 and the stack running
+# with bayt-al-hikma's importer (infra/observability/dashboards.mjs, 0.15.0). Needs Node 22 and the stack running
 # (docs/observability.md). A dashboard with the same title is replaced, so running it twice leaves one copy.
 #   scripts/import_dashboards.sh            import
 #   scripts/import_dashboards.sh --verify   import, run every panel's query, and fail if one errors or, for the

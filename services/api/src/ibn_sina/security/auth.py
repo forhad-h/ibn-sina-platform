@@ -3,9 +3,14 @@
 * ``none``  - every request acts as an unrestricted local user (the previous behaviour).
 * ``token`` - ``Authorization: Bearer <token>``; tokens are configured by their SHA-256 only, with a user, roles
   and a clearance, in ``IBN_SINA_API_TOKENS`` (JSON) or a file.
-* ``oidc``  - a signed JWT from the identity provider, checked against its JWKS, issuer and audience. Roles come
-  from ``realm_access.roles`` (and this client's ``resource_access`` roles), the claim names Nizam and
-  Ibn al-Haytham use, so one Keycloak realm can serve all three; the clearance comes from a claim.
+* ``oidc``  - a signed access token from the identity provider, checked the way bayt-al-hikma's shared ``/auth``
+  module checks one (v0.15.0, taken from Nizam al-Mulk), so every platform accepts and refuses the same tokens:
+  signature (RS256, PS256 or ES256) from the provider's keys, found through OIDC discovery unless
+  ``IBN_SINA_OIDC_JWKS_URL`` is set; issuer; audience; expiry and subject, with 5 seconds of clock tolerance; and
+  that it is an access token (an ID or refresh token, ``typ`` other than ``Bearer``, is refused). Roles come from
+  Keycloak's ``realm_access.roles`` and this client's ``resource_access`` roles, and from a plain ``roles`` or
+  ``groups`` claim (Auth0, Entra ID, Cognito); the clearance comes from a claim or a ``clearance-<level>`` role.
+  CI mints tokens with the shared module's test issuer and checks both verdicts agree (tests/test_bayt_auth.py).
 """
 
 from __future__ import annotations
@@ -23,7 +28,54 @@ from ibn_sina.security.policy import Policy
 
 
 class AuthError(Exception):
-    pass
+    """A refused token. ``code`` follows bayt-al-hikma's ``AuthError``: missing, invalid and expired are the
+    caller's (401); unavailable means the provider's keys could not be fetched (503)."""
+
+    def __init__(self, message: str, code: str = "invalid") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+ALGORITHMS = ["RS256", "PS256", "ES256"]  # the shared module's list
+CLOCK_TOLERANCE_SEC = 5
+
+
+def _strings(v) -> list[str]:
+    items = v if isinstance(v, list) else [v] if isinstance(v, str) else []
+    return [x.strip() for x in items if isinstance(x, str) and x.strip()]
+
+
+def roles_from_claims(claims: dict, audience: str) -> list[str]:
+    """Roles as bayt-al-hikma's ``identityFromClaims`` reads them."""
+    realm = claims.get("realm_access") or {}
+    resource = (claims.get("resource_access") or {}).get(audience) or {}
+    return list(dict.fromkeys(_strings(realm.get("roles")) + _strings(resource.get("roles"))
+                              + _strings(claims.get("roles")) + _strings(claims.get("groups"))))
+
+
+class DiscoveredJWKS:
+    """The issuer's key set, found through OIDC discovery once (``jwks_uri``); retried on the next call if that
+    fails, as the shared module's ``discoveredJwks`` does."""
+
+    def __init__(self, issuer: str) -> None:
+        self.issuer = issuer.rstrip("/")
+        self._client = None
+
+    def get_signing_key_from_jwt(self, token: str):
+        import httpx
+        import jwt
+
+        if self._client is None:
+            try:
+                r = httpx.get(self.issuer + "/.well-known/openid-configuration", timeout=5)
+                r.raise_for_status()
+                uri = r.json().get("jwks_uri")
+            except Exception as exc:
+                raise jwt.PyJWKClientConnectionError(f"OIDC discovery failed: {type(exc).__name__}") from exc
+            if not uri:
+                raise jwt.PyJWKClientConnectionError("OIDC discovery has no jwks_uri")
+            self._client = jwt.PyJWKClient(uri, cache_keys=True, lifespan=300)
+        return self._client.get_signing_key_from_jwt(token)
 
 
 def token_hash(token: str) -> str:
@@ -50,19 +102,19 @@ class Authenticator:
         if self.mode == "oidc":
             if not (settings.oidc_issuer and settings.oidc_audience):
                 raise ValueError("IBN_SINA_AUTH=oidc needs IBN_SINA_OIDC_ISSUER and IBN_SINA_OIDC_AUDIENCE")
-            jwks_url = settings.oidc_jwks_url or settings.oidc_issuer.rstrip("/") + "/protocol/openid-connect/certs"
             if jwks_client is None:
                 import jwt
 
-                jwks_client = jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=300)
+                jwks_client = (jwt.PyJWKClient(settings.oidc_jwks_url, cache_keys=True, lifespan=300)
+                               if settings.oidc_jwks_url else DiscoveredJWKS(settings.oidc_issuer))
             self.oidc = {"issuer": settings.oidc_issuer, "audience": settings.oidc_audience,
                          "clearance_claim": settings.oidc_clearance_claim, "jwks": jwks_client}
 
     def authenticate(self, authorization: str | None) -> Principal:
         if self.mode == "none":
             return UNRESTRICTED
-        if not authorization or not authorization.lower().startswith("bearer "):
-            raise AuthError("missing bearer token")
+        if not authorization or not authorization.lower().startswith("bearer ") or not authorization[7:].strip():
+            raise AuthError("missing bearer token", "missing")
         token = authorization[7:].strip()
         return self._token(token) if self.mode == "token" else self._jwt(token)
 
@@ -91,14 +143,20 @@ class Authenticator:
         o = self.oidc
         try:
             key = o["jwks"].get_signing_key_from_jwt(token).key
-            claims = jwt.decode(token, key, algorithms=["RS256", "RS384", "RS512", "ES256", "ES384", "PS256"],
-                                audience=o["audience"], issuer=o["issuer"],
-                                options={"require": ["exp", "iss", "aud", "sub"]})
-        except Exception as exc:  # expired, wrong issuer or audience, bad signature, unknown key
+            claims = jwt.decode(token, key, algorithms=ALGORITHMS, audience=o["audience"], issuer=o["issuer"],
+                                leeway=CLOCK_TOLERANCE_SEC, options={"require": ["exp", "iss", "aud", "sub"]})
+        except jwt.ExpiredSignatureError as exc:
+            raise AuthError("token expired", "expired") from exc
+        except jwt.PyJWKClientConnectionError as exc:  # the provider's keys could not be fetched: ours, not theirs
+            raise AuthError(f"cannot check token: {exc}", "unavailable") from exc
+        except Exception as exc:  # wrong issuer or audience, bad signature, unknown key, unexpected algorithm
             raise AuthError(f"invalid token: {type(exc).__name__}") from exc
-        roles = list((claims.get("realm_access") or {}).get("roles", []))
-        roles += list(((claims.get("resource_access") or {}).get(o["audience"]) or {}).get("roles", []))
-        user = claims.get("preferred_username") or claims["sub"]
+        if claims.get("typ") is not None and claims.get("typ") != "Bearer":
+            raise AuthError(f"not an access token (typ {claims.get('typ')})")
+        if not (isinstance(claims.get("sub"), str) and claims["sub"].strip()):
+            raise AuthError("token has no subject")
+        roles = roles_from_claims(claims, o["audience"])
+        user = (claims.get("preferred_username") or "").strip() or claims["sub"].strip()
         clearance = claims.get(o["clearance_claim"]) or clearance_from_roles(roles)
         def stamp(v):
             return (datetime.fromtimestamp(v, UTC) if isinstance(v, int | float) else None)
