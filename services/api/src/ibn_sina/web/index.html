@@ -107,6 +107,7 @@
     #briefings, #entities, #analysis { padding: 12px; }
     aside { padding: 12px; }
     input.wide { min-width: 0; }
+    select { max-width: 100%; }  /* long option text (conversation titles) must not widen the page */
     #graph { height: 300px; }
     button.small { padding: 6px 10px; }
   }
@@ -137,7 +138,7 @@
   <section id="chat" style="flex:1;min-height:0">
     <div class="row" id="history-bar" style="padding:6px 12px;gap:8px;align-items:center">
       <label for="history" style="font-size:13px">Conversation</label>
-      <select id="history" style="flex:1;max-width:420px"><option value="">New conversation</option></select>
+      <select id="history" style="flex:1;min-width:0;max-width:420px"><option value="">New conversation</option></select>
     </div>
     <div id="log" tabindex="0" aria-label="Conversation" role="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
