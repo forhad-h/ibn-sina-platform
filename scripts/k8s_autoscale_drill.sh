@@ -2,8 +2,11 @@
 # Autoscaling drill for the Helm chart (CI runs it on kind after the other Helm checks): installs metrics-server,
 # waits until the API's HorizontalPodAutoscaler can read CPU, then runs Ibn Sina's own load test from inside the
 # cluster against the Service and checks that the autoscaler adds API replicas above its minimum, that the new
-# replicas become ready and take traffic, and that the analysts' requests kept succeeding while it scaled.
+# replicas become ready and take traffic, and that the analysts' requests kept succeeding while it scaled. Then,
+# with the load gone, it waits out the scale-down window (five minutes in the chart) and checks the autoscaler
+# returns to its minimum and the API still answers.
 #   IBN_SINA_NAMESPACE (ibn-sina)  IBN_SINA_RELEASE (ibn-sina)  AUTOSCALE_USERS (120)  AUTOSCALE_SECONDS (240)
+#   AUTOSCALE_SCALE_DOWN (1; 0 skips the scale-down check)
 set -euo pipefail
 NS="${IBN_SINA_NAMESPACE:-ibn-sina}"
 REL="${IBN_SINA_RELEASE:-ibn-sina}"
@@ -91,4 +94,25 @@ done
 echo "ok: $served of ${#pods[@]} running replicas answered questions during the test"
 [ "$served" -gt "$before" ] || { echo "the added replicas took no traffic"; exit 1; }
 k delete job "$job" --wait=false >/dev/null
+
+if [ "${AUTOSCALE_SCALE_DOWN:-1}" = 1 ]; then
+  window=$(k get hpa "$hpa" -o jsonpath='{.spec.behavior.scaleDown.stabilizationWindowSeconds}')
+  echo "load gone: waiting for the autoscaler to return to $min replicas (scale-down window ${window:-300}s)"
+  quiet_from=$SECONDS; back=""
+  deadline=$((SECONDS + ${window:-300} + 300))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    desired=$(k get hpa "$hpa" -o jsonpath='{.status.desiredReplicas}')
+    ready=$(k get deployment "$deploy" -o jsonpath='{.status.readyReplicas}')
+    util=$(k get hpa "$hpa" -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')
+    echo "$(date -u +%H:%M:%S) cpu=${util}% desired=${desired} ready=${ready}"
+    if [ "$desired" = "$min" ] && [ "$ready" = "$min" ]; then back=$((SECONDS - quiet_from)); break; fi
+    sleep 30
+  done
+  [ -n "$back" ] || { k describe hpa "$hpa" | sed -n '/Events:/,$p'; echo "the autoscaler did not return to $min replicas"; exit 1; }
+  [ "$back" -ge "$(( ${window:-300} - 60 ))" ] || { echo "it scaled down after ${back}s, before the ${window}s window"; exit 1; }
+  echo "ok: back to $min replicas ${back}s after the load ended (window ${window:-300}s)"
+  k exec "deploy/$deploy" -- python -c "import urllib.request; assert b'ready' in urllib.request.urlopen('http://127.0.0.1:8000/api/ready').read()"
+  k describe hpa "$hpa" | sed -n '/Events:/,$p' | tail -n 3
+  echo "ok: the API still answers after scaling down"
+fi
 echo "autoscaling drill: all checks passed"
