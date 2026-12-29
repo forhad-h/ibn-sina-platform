@@ -334,6 +334,7 @@ jobs:
         run: |
           pip install -e "services/api[dev]" pytest-playwright
           python -m playwright install --with-deps ${{ matrix.browser }}
+          npm install --silent --no-audit --no-fund --prefix /tmp/axe axe-core@4
       - name: Start Ibn Sina with the samples loaded
         env:
           IBN_SINA_STORE: memory
@@ -348,6 +349,7 @@ jobs:
       - name: Drive the UI in ${{ matrix.browser }}
         env:
           IBN_SINA_E2E_URL: http://localhost:8000
+          IBN_SINA_AXE_JS: /tmp/axe/node_modules/axe-core/axe.min.js
         run: pytest e2e -q --browser ${{ matrix.browser }}
       - if: failure()
         run: cat /tmp/api.log || true

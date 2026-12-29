@@ -50,6 +50,7 @@ Upstream platforms can already push positions in the shared format.
 | `docs/phase-2.md` | The research assistant: runners, tools, position events, verification, evals and what is deferred |
 | `docs/phase-7.md` | Sign-in (tokens or OIDC), role permissions, clearance filtering and the hash-chained audit log |
 | `e2e/test_browser.py` | The web UI driven in Chromium, Firefox and WebKit (Playwright) in CI: upload, cited answers, research mode, briefing download and verification, dossiers, analyses |
+| `e2e/test_accessibility.py` | Accessibility of every view with real content, light and dark, checked with axe-core (WCAG 2.1 A and AA) in Chromium, Firefox and WebKit in CI |
 | `e2e/test_signin.py` | Sign-in clicked through in Chromium and Firefox against a real Keycloak in CI: login form, roles and clearance on the page, sign-out revoking the token |
 | `docs/backup.md` | Backups and restore: nightly pg_dump job in the Helm chart, restore steps, a restore drill in CI, and `scripts/backup-pull.sh` to copy dumps off the cluster with no storage account |
 | `docs/kubernetes.md` | Kubernetes: kustomize overlays (dev, production, air-gapped GPU), replicas, probes, CI on kind |
