@@ -109,7 +109,9 @@ Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
 Service (120 analysts for four minutes, one-second pauses), and checks that the HPA asked for more than its
 minimum, that the added replicas became ready and answered questions, and that at least 99% of requests
-succeeded while it scaled. The drill prints CPU and replica counts every ten seconds and the HPA's events.
+succeeded while it scaled. With the load gone it waits out the five-minute scale-down window and checks the HPA
+returns to its minimum (not sooner than the window) and the API still answers. The drill prints CPU and replica
+counts as it goes and the HPA's events.
 Then `scripts/k8s_egress_drill.sh` checks the egress policy on kind, whose network plugin enforces NetworkPolicy:
 from an API pod the internet is reachable, `helm upgrade --set networkPolicy.egress.enabled=true` turns the policy
 on, and then the internet is blocked while DNS, the database and the Service (a cited answer) still work.
@@ -117,7 +119,6 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), scaling has been seen only on one kind node (not across nodes, with the cluster autoscaler adding nodes, or
-scaling back down, which waits five minutes), the egress policy has been checked only with kind's network
+CI), scaling has been seen only on kind (not with the cluster autoscaler adding nodes), the egress policy has been checked only with kind's network
 plugin (not Calico or Cilium, whose rules can differ at the edges), and the GPU components have never started (no GPUs). The chart is not
 published to a chart repository; install it from the repository.
