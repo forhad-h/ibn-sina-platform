@@ -8,13 +8,18 @@ set -euo pipefail
 NS="${IBN_SINA_NAMESPACE:-ibn-sina}"
 REL="${IBN_SINA_RELEASE:-ibn-sina}"
 k() { kubectl -n "$NS" "$@"; }
-api_nodes() { k get pods -l app.kubernetes.io/name=ibn-sina-api --field-selector=status.phase=Running \
-  -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort; }
+api_nodes() {  # machines of running API pods, leaving out pods on their way out (a restart's old ones)
+  k get pods -l app.kubernetes.io/name=ibn-sina-api -o json \
+    | jq -r '.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running") | .spec.nodeName' \
+    | sort
+}
 
 workers=$(kubectl get nodes --no-headers -l '!node-role.kubernetes.io/control-plane' | wc -l)
 [ "$workers" -ge 2 ] || { echo "needs at least two worker machines, found $workers"; exit 1; }
 k rollout status "deployment/$REL-api" --timeout=300s
-nodes=$(api_nodes); distinct=$(echo "$nodes" | sort -u | wc -l); replicas=$(echo "$nodes" | wc -l)
+replicas=$(k get deployment "$REL-api" -o jsonpath='{.spec.replicas}')
+for _ in $(seq 1 30); do [ "$(api_nodes | wc -l)" = "$replicas" ] && break; sleep 3; done
+nodes=$(api_nodes); distinct=$(echo "$nodes" | sort -u | wc -l)
 echo "API replicas on: $(echo "$nodes" | tr '\n' ' ')"
 [ "$distinct" -ge 2 ] || { echo "all $replicas API replicas run on one machine"; exit 1; }
 echo "ok: $replicas API replicas spread over $distinct machines"
