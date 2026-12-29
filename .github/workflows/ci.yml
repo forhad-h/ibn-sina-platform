@@ -282,6 +282,7 @@ jobs:
       - uses: helm/kind-action@v1
         with:
           cluster_name: ibn-sina
+          config: deploy/kind/multi-node.yaml
       - name: Deploy the dev overlay
         run: |
           kind load docker-image ibn-sina-api:dev --name ibn-sina
@@ -299,6 +300,10 @@ jobs:
             --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
             --set resources.requests.memory=512Mi --set backup.enabled=true
           scripts/k8s_smoke.sh
+      - name: Spread the API over two machines, then empty one while analysts keep asking
+        env:
+          IBN_SINA_NAMESPACE: ibn-sina-helm
+        run: scripts/k8s_spread_drill.sh
       - name: Back up the Helm install's database, restore it into a fresh database and check it
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm

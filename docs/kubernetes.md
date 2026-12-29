@@ -99,6 +99,12 @@ filesystem; ready and healthy through the Service; samples ingested and a cited 
 by one replica that each replica downloads and verifies; and a rolling restart after which the documents are still
 there. The job then removes that deployment, installs the Helm chart instead and runs the same checks on it.
 
+The kind cluster has a control plane and two worker machines (`deploy/kind/multi-node.yaml`). After installing the
+chart, `scripts/k8s_spread_drill.sh` checks the API's replicas run on different machines, then empties (drains) the
+machine with an API replica but not the database while ten analysts keep asking questions from a pod on the other
+machine. The PodDisruptionBudget must allow the eviction without the API going down, the replica must come back
+ready elsewhere, at least 99% of requests must succeed, and once the machine returns the API must spread out again.
+
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
 Service (120 analysts for four minutes, one-second pauses), and checks that the HPA asked for more than its
