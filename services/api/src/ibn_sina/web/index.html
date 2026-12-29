@@ -126,7 +126,7 @@
       <label for="history" style="font-size:13px">Conversation</label>
       <select id="history" style="flex:1;max-width:420px"><option value="">New conversation</option></select>
     </div>
-    <div id="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
+    <div id="log" tabindex="0" aria-label="Conversation" role="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
       <textarea id="q" placeholder="Ask about your documents…" required></textarea>
       <div style="display:flex;flex-direction:column;gap:6px;align-items:stretch">
@@ -154,9 +154,9 @@
     <div class="panel">
       <h2>Schedules (UTC)</h2>
       <form id="sched-form" style="display:block;padding:0;border:0;background:none">
-        <div class="row"><input type="text" id="sched-name" placeholder="Name" style="width:160px">
-          <input type="text" id="sched-cron" placeholder="0 6 * * *" required style="width:120px" title="minute hour day month weekday, or @daily / @weekly">
-          <input class="wide" type="text" id="sched-text" placeholder="Daily brief on dark vessels" required>
+        <div class="row"><input type="text" id="sched-name" placeholder="Name" aria-label="Schedule name" style="width:160px">
+          <input type="text" id="sched-cron" placeholder="0 6 * * *" required aria-label="When (cron, UTC)" style="width:120px" title="minute hour day month weekday, or @daily / @weekly">
+          <input class="wide" type="text" id="sched-text" placeholder="Daily brief on dark vessels" required aria-label="Briefing request">
           <button class="small" id="sched-go">Add</button></div>
       </form>
       <div class="status" id="sched-status"></div>
@@ -195,7 +195,7 @@
     <div class="panel"><h2>Earlier analyses</h2><ul id="wf-list"></ul></div>
   </section>
   </section>
-  <aside id="sources" aria-label="Sources and evidence">
+  <aside id="sources" aria-label="Sources and evidence" tabindex="0">
     <div id="wf-panel" hidden>
       <h2>Sources</h2>
       <div id="wf-sources"><p class="empty">Sources for the analysis appear here.</p></div>
@@ -421,7 +421,7 @@ function showSources(resp, highlight) {
     const where = [p.page ? `page ${p.page}` : null, `relevance ${p.score.toFixed(3)}`].filter(Boolean).join(" · ");
     const card = el("div", { class: "source" + (p.marker === highlight ? " active" : ""), id: `src-${p.marker}` },
       el("div", { class: "title" }, `[${p.marker}] ${p.document_title}`), el("div", { class: "where" }, where),
-      el("div", { class: "text" }, p.content));
+      el("div", { class: "text", tabindex: "0" }, p.content));
     box.append(card);
   }
   if (highlight) document.getElementById(`src-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -452,7 +452,7 @@ function showAgentSources(resp, highlight) {
   for (const s of sources) {
     box.append(el("div", { class: "source" + (s.n === highlight ? " active" : ""), id: `src-${s.n}` },
       el("div", { class: "kind" }, KIND[s.kind] || s.kind),
-      el("div", { class: "title" }, `[${s.n}] ${s.title}`), el("div", { class: "text" }, s.text)));
+      el("div", { class: "title" }, `[${s.n}] ${s.title}`), el("div", { class: "text", tabindex: "0" }, s.text)));
   }
   if (highlight) document.getElementById(`src-${highlight}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
@@ -577,7 +577,7 @@ function wfSources(run, highlight) {
   const KIND = { passage: "document passage", fact: "entity fact", relation: "relation evidence", position: "position report" };
   for (const s of run.state.sources || []) {
     if (highlight && s.n !== highlight) continue;
-    box.append(el("div", { class: "source" + (s.n === highlight ? " active" : "") }, el("div", { class: "kind" }, KIND[s.kind] || s.kind), el("div", { class: "title" }, `[${s.n}] ${s.title}`), el("div", { class: "text" }, s.text)));
+    box.append(el("div", { class: "source" + (s.n === highlight ? " active" : "") }, el("div", { class: "kind" }, KIND[s.kind] || s.kind), el("div", { class: "title" }, `[${s.n}] ${s.title}`), el("div", { class: "text", tabindex: "0" }, s.text)));
   }
   if (highlight) box.append(el("button", { class: "small", type: "button", onclick: () => wfSources(run) }, "Show all sources"));
 }
@@ -598,7 +598,7 @@ function renderReview(run) {
     if (editable) {
       const ok = el("input", { type: "checkbox", class: "coa-ok" }); ok.checked = c.confidence !== "unsupported";
       card.append(el("label", {}, ok, " Approve"));
-      card.append(el("input", { type: "text", class: "coa-title", value: c.title }), el("textarea", { class: "coa-summary", rows: "2" }, c.summary));
+      card.append(el("input", { type: "text", class: "coa-title", value: c.title, "aria-label": `${c.id} title` }), el("textarea", { class: "coa-summary", rows: "2", "aria-label": `${c.id} summary` }, c.summary));
     } else card.append(el("strong", {}, c.title), el("div", {}, c.summary));
     card.append(el("div", { class: "dim" }, "Actions: " + c.actions.join("; ")));
     card.append(el("div", {}, "Why:"), cited(c.rationale, run), el("div", {}, "Risks:"), cited(c.risks, run));
@@ -782,7 +782,7 @@ function whereOf(ev) {
 function showEvidence(title, items) {
   $("#evidence-title").textContent = title;
   $("#evidence-list").replaceChildren(...(items.length ? items : [{ sentence: "No evidence recorded." }]).map((ev) => {
-    const box = el("div", { class: "source" }, el("div", { class: "title" }, whereOf(ev)), el("div", { class: "text" }, ev.sentence || ""));
+    const box = el("div", { class: "source" }, el("div", { class: "title" }, whereOf(ev)), el("div", { class: "text", tabindex: "0" }, ev.sentence || ""));
     if (ev.chunk_id) box.append(el("button", { class: "small", type: "button", onclick: async () => {
       const c = await api(`/api/chunks/${ev.chunk_id}`); box.querySelector(".text").textContent = c.content; } }, "Show the whole passage"));
     return box;
