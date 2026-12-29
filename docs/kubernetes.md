@@ -119,6 +119,6 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), scaling has been seen only on kind (not with the cluster autoscaler adding nodes), the egress policy has been checked only with kind's network
-plugin (not Calico or Cilium, whose rules can differ at the edges), and the GPU components have never started (no GPUs). The chart is not
+CI), scaling has been seen only on kind (not with the cluster autoscaler adding nodes), the egress policy has been checked with kind's network plugin and
+Calico (CI's `kubernetes-calico` job) but not Cilium, and the GPU components have never started (no GPUs). The chart is not
 published to a chart repository; install it from the repository.
