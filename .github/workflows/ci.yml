@@ -311,6 +311,10 @@ jobs:
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm
         run: scripts/k8s_autoscale_drill.sh
+      - name: Turn on the egress policy and check the API loses the internet but keeps its database
+        env:
+          IBN_SINA_NAMESPACE: ibn-sina-helm
+        run: scripts/k8s_egress_drill.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true
@@ -320,6 +324,7 @@ jobs:
           kubectl -n ibn-sina-helm describe pods || true
           kubectl -n ibn-sina-helm logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
           kubectl -n ibn-sina-helm describe hpa || true
+          kubectl -n ibn-sina-helm get networkpolicy -o yaml || true
           kubectl top pods -A || true
 
   browser:
