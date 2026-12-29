@@ -761,17 +761,21 @@ const TYPE_COLORS = { vessel: "#1f5fbf", person: "#b4521f", organization: "#5b3f
 const typeTag = (t) => { const b = el("span", { class: "etype" }, t); b.style.background = TYPE_COLORS[t] || "#555"; return b; };
 const entLink = (e) => el("a", { class: "ent", onclick: () => openEntity(e.id) }, e.name);
 
+let entSearchSeq = 0;  // only the newest search may fill the list: opening the tab lists everything, and that
+                       // answer can arrive after a search typed straight away
 async function searchEntities(evt) {
   if (evt) evt.preventDefault();
+  const seq = ++entSearchSeq;
   const q = $("#ent-q").value.trim(), t = $("#ent-type").value;
   const params = new URLSearchParams({ limit: "50" }); if (q) params.set("q", q); if (t) params.set("type", t);
   try {
     const page = await api(`/api/entities?${params}`);
+    if (seq !== entSearchSeq) return;
     $("#ent-status").textContent = page.total ? `${page.total} entit${page.total === 1 ? "y" : "ies"}` + (page.total > page.items.length ? `, showing ${page.items.length}` : "") : (q ? "Nothing matches." : "No entities yet: upload documents first.");
     $("#ent-list").replaceChildren(...page.items.map((e) => el("li", { onclick: () => openEntity(e.id) }, typeTag(e.type), el("span", { class: "n" }, e.name),
       el("small", {}, `${e.aliases.length ? "also " + e.aliases.slice(0, 3).join(", ") + " · " : ""}${e.mention_count} mentions in ${e.document_count} document${e.document_count === 1 ? "" : "s"}`))));
     if (evt && page.items.length) openEntity(page.items[0].id);
-  } catch (err) { $("#ent-status").textContent = err.message; }
+  } catch (err) { if (seq === entSearchSeq) $("#ent-status").textContent = err.message; }
 }
 $("#ent-form").addEventListener("submit", searchEntities);
 
