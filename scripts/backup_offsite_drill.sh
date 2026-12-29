@@ -20,6 +20,13 @@ want="$(cut -d' ' -f1 "$work/offsite/$name.sha256")"; got="$(sha256sum "$work/$n
 [ "$want" = "$got" ] || { echo "decrypted dump does not match the checksum taken in the cluster"; exit 1; }
 echo "ok: $name copied off the cluster encrypted, decrypted and matches the in-cluster checksum"
 
+# A second pull (as nightly cron would run it) copies nothing new and keeps the copy it has.
+"$(dirname "$0")/backup-pull.sh" --namespace "$NS" --release "$REL" --to "$work/offsite" \
+  --encrypt-passfile "$work/pass" --keep-days 7 --keep 5 | tee "$work/again.log"
+grep -q "already here" "$work/again.log" || { echo "the second pull copied the same dump again"; exit 1; }
+[ -f "$enc" ] || { echo "the second pull removed the copy"; exit 1; }
+echo "ok: a second pull skips the dump already copied and keeps it"
+
 docker run -d --name "$ctr" -e POSTGRES_PASSWORD=offsite -e POSTGRES_DB=restore pgvector/pgvector:pg16 >/dev/null
 for _ in $(seq 1 60); do docker exec "$ctr" pg_isready -U postgres -d restore >/dev/null 2>&1 && break; sleep 1; done
 docker cp "$work/$name" "$ctr:/tmp/$name"
