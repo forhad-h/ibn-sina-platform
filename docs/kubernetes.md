@@ -99,9 +99,16 @@ filesystem; ready and healthy through the Service; samples ingested and a cited 
 by one replica that each replica downloads and verifies; and a rolling restart after which the documents are still
 there. The job then removes that deployment, installs the Helm chart instead and runs the same checks on it.
 
+Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
+waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
+Service (120 analysts for four minutes, one-second pauses), and checks that the HPA asked for more than its
+minimum, that the added replicas became ready and answered questions, and that at least 99% of requests
+succeeded while it scaled. The drill prints CPU and replica counts every ten seconds and the HPA's events.
+
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), the HPA has not scaled under load (kind has no metrics-server), the egress policy hasn't been exercised
+CI), scaling has been seen only on one kind node (not across nodes, with the cluster autoscaler adding nodes, or
+scaling back down, which waits five minutes), the egress policy hasn't been exercised
 against a CNI that enforces egress, and the GPU components have never started (no GPUs). The chart is not
 published to a chart repository; install it from the repository.
