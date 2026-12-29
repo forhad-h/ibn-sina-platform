@@ -38,8 +38,18 @@ read-only (non-root, no privileges), copies each dump out, checks it against a S
 writes a `.sha256` file beside it and removes the pod. With `--encrypt-passfile` the dump is encrypted with
 `openssl` (AES-256, PBKDF2) before it touches the disk; keep the passphrase apart from the copies. Decrypt with
 `openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass file:PASSFILE -in X.dump.enc -out X.dump`, then restore
-as below. Run it from cron on that machine a while after the nightly backup (for example 03:00), and prune old
-copies there to your own retention.
+as below. Run it from cron on that machine a while after the nightly backup (for example 03:00). A dump already
+there with the same checksum isn't copied again, so `--all` every night only adds the new ones. To keep the
+copies to your own retention, add `--keep-days N` (drop copies taken more than N days ago, by the time in the file
+name) and or `--keep N` (keep the newest N); old copies go only after a successful pull, the newest copy always
+stays, and only files the script writes are touched. `--prune-only` applies the same rules without contacting the
+cluster:
+
+```sh
+# crontab on the backup machine
+0 3 * * *  /opt/ibn-sina/scripts/backup-pull.sh --to /srv/ibn-sina-backups --all \
+             --encrypt-passfile /etc/ibn-sina/backup-pass --keep-days 90
+```
 
 The dumps hold every document, so treat the copies like the database: an encrypted disk or `--encrypt-passfile`,
 and access limited to the people who may restore.
@@ -72,7 +82,9 @@ question and renders a signed briefing), then `scripts/k8s_restore_drill.sh` sta
 restores the newest dump into a fresh database, checks that documents, chunks, briefings, briefing files and audit
 records match the live database row for row, and runs `ibn-sina audit verify` against the restored copy. Then
 `scripts/backup_offsite_drill.sh` pulls the newest dump off the cluster with `backup-pull.sh`, encrypted, decrypts
-it on the CI machine, restores it into a Postgres outside the cluster and checks the same tables row for row.
+it on the CI machine, restores it into a Postgres outside the cluster and checks the same tables row for row. A
+second pull must skip the dump already copied. `tests/test_backup_pull.py` checks the retention rules on dated
+files.
 
 Not tested: restoring onto a managed Postgres, a dump of a large corpus (the custom format compresses, but restore
 time grows with the vector index), copying to object storage or another site (left to your tooling), and
