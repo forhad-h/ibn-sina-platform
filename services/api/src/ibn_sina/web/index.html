@@ -97,6 +97,20 @@
   .ok { color: #1a7f37; } .bad { color: #c8102e; }
   #docs input[type=checkbox] { margin-right: 6px; }
   @media (max-width: 1000px) { main { grid-template-columns: 1fr; height: auto; } #chat { height: 70vh; } }
+  @media (max-width: 640px) {  /* phones: nothing wider than the screen, room to tap */
+    header { flex-wrap: wrap; padding: 10px 12px; row-gap: 6px; }
+    header #who { margin-left: 0 !important; flex-basis: 100%; }
+    .tabs { overflow-x: auto; padding: 8px 12px 0; }
+    .tabs button { padding: 8px 12px; }
+    #log { padding: 12px; }
+    form { padding: 10px 12px; }
+    #briefings, #entities, #analysis { padding: 12px; }
+    aside { padding: 12px; }
+    input.wide { min-width: 0; }
+    select { max-width: 100%; }  /* long option text (conversation titles) must not widen the page */
+    #graph { height: 300px; }
+    button.small { padding: 6px 10px; }
+  }
 </style>
 </head>
 <body>
@@ -124,7 +138,7 @@
   <section id="chat" style="flex:1;min-height:0">
     <div class="row" id="history-bar" style="padding:6px 12px;gap:8px;align-items:center">
       <label for="history" style="font-size:13px">Conversation</label>
-      <select id="history" style="flex:1;max-width:420px"><option value="">New conversation</option></select>
+      <select id="history" style="flex:1;min-width:0;max-width:420px"><option value="">New conversation</option></select>
     </div>
     <div id="log" tabindex="0" aria-label="Conversation" role="log"><p class="empty msg">Upload documents, then ask a question. Each answer cites the passages it used; click a citation to see the source.</p></div>
     <form id="ask">
@@ -778,6 +792,11 @@ async function searchEntities(evt) {
   } catch (err) { if (seq === entSearchSeq) $("#ent-status").textContent = err.message; }
 }
 $("#ent-form").addEventListener("submit", searchEntities);
+// One column (phones, narrow windows): the sources panel sits below, so bring it into view when a citation is tapped.
+document.addEventListener("click", (e) => {
+  if (e.target.closest("button.cite") && matchMedia("(max-width: 1000px)").matches)
+    setTimeout(() => $("#sources").scrollIntoView({ block: "start" }), 0);
+});
 
 function whereOf(ev) {
   if (ev.feed_record_id && !ev.document_id) return `${ev.source.replace("feed:", "")} feed record`;
