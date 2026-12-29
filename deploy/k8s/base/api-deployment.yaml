@@ -33,7 +33,11 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          # a hard rule: with ScheduleAnyway a rolling restart could leave every replica on one machine (seen in
+          # CI's spread drill). Honor leaves out machines the API can't run on (cordoned for a drain, control
+          # plane), so a drain still reschedules and a one-machine cluster still runs every replica.
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: ibn-sina-api

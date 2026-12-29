@@ -21,6 +21,7 @@ replicas=$(k get deployment "$REL-api" -o jsonpath='{.spec.replicas}')
 for _ in $(seq 1 30); do [ "$(api_nodes | wc -l)" = "$replicas" ] && break; sleep 3; done
 nodes=$(api_nodes); distinct=$(echo "$nodes" | sort -u | wc -l)
 echo "API replicas on: $(echo "$nodes" | tr '\n' ' ')"
+k get pods -l app.kubernetes.io/name=ibn-sina-api -o wide
 [ "$distinct" -ge 2 ] || { echo "all $replicas API replicas run on one machine"; exit 1; }
 echo "ok: $replicas API replicas spread over $distinct machines"
 
