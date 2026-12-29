@@ -109,7 +109,7 @@
   <button class="small" id="signout" type="button" hidden>Sign out</button>
 </header>
 <main>
-  <aside>
+  <aside aria-label="Documents">
     <h2>Documents</h2>
     <label class="drop" id="drop">Drop PDF, TXT, Markdown or HTML files here, or click to choose
       <input type="file" id="file" multiple accept=".pdf,.txt,.md,.markdown,.html,.htm" hidden>
@@ -120,7 +120,7 @@
     <ul id="docs"></ul>
   </aside>
   <section style="display:flex;flex-direction:column;overflow:hidden">
-  <nav class="tabs"><button id="tab-chat" class="on" type="button">Ask</button><button id="tab-brief" type="button">Briefings</button><button id="tab-ent" type="button">Entities</button><button id="tab-wf" type="button">Analysis</button></nav>
+  <nav class="tabs" aria-label="Views"><button id="tab-chat" class="on" type="button" aria-current="page">Ask</button><button id="tab-brief" type="button">Briefings</button><button id="tab-ent" type="button">Entities</button><button id="tab-wf" type="button">Analysis</button></nav>
   <section id="chat" style="flex:1;min-height:0">
     <div class="row" id="history-bar" style="padding:6px 12px;gap:8px;align-items:center">
       <label for="history" style="font-size:13px">Conversation</label>
@@ -195,7 +195,7 @@
     <div class="panel"><h2>Earlier analyses</h2><ul id="wf-list"></ul></div>
   </section>
   </section>
-  <aside id="sources">
+  <aside id="sources" aria-label="Sources and evidence">
     <div id="wf-panel" hidden>
       <h2>Sources</h2>
       <div id="wf-sources"><p class="empty">Sources for the analysis appear here.</p></div>
@@ -546,6 +546,9 @@ function showTab(which) {
   const brief = which === "brief", ent = which === "ent", chat = which === "chat", wf = which === "wf";
   $("#tab-chat").classList.toggle("on", chat); $("#tab-brief").classList.toggle("on", brief); $("#tab-ent").classList.toggle("on", ent);
   $("#tab-wf").classList.toggle("on", wf);
+  for (const [id, on] of [["#tab-chat", chat], ["#tab-brief", brief], ["#tab-ent", ent], ["#tab-wf", wf]]) {
+    if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
+  }
   $("#chat").hidden = !chat; $("#briefings").hidden = !brief; $("#entities").hidden = !ent; $("#analysis").hidden = !wf;
   $("#sources-panel").hidden = !chat; $("#verify-panel").hidden = !brief; $("#evidence-panel").hidden = !ent;
   $("#wf-panel").hidden = !wf;
