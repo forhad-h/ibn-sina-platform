@@ -7,11 +7,11 @@
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --text: #17202a; --muted: #5d6b7a; --border: #dde2e8;
-    --accent: #1f5fbf; --accent-soft: #e6eefb; --warn: #9a5b00; --warn-soft: #fff4e0;
+    --accent: #1f5fbf; --on-accent: #ffffff; --accent-soft: #e6eefb; --warn: #9a5b00; --warn-soft: #fff4e0;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #11161c; --panel: #1a2129; --text: #e5eaf0; --muted: #94a3b3; --border: #2b3541;
-            --accent: #7aa7ff; --accent-soft: #1e2c44; --warn: #f0b45c; --warn-soft: #3a2c14; }
+            --accent: #7aa7ff; --on-accent: #0b1220; --accent-soft: #1e2c44; --warn: #f0b45c; --warn-soft: #3a2c14; }
   }
   * { box-sizing: border-box; }
   .research { font-size: 12px; color: var(--muted); display: flex; gap: 4px; align-items: center; white-space: nowrap; }
@@ -47,7 +47,7 @@
   .stats { font-size: 12px; color: var(--muted); margin-top: 6px; }
   form { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--panel); }
   textarea { flex: 1; resize: none; height: 46px; font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
-  button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 18px; font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 8px; padding: 0 18px; font: inherit; cursor: pointer; }
   button.primary:disabled { opacity: .5; cursor: default; }
   .source { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; font-size: 13px; }
   .source.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
@@ -142,9 +142,9 @@
         <div class="row"><input class="wide" type="text" id="brief-text" placeholder="Brief me on GNSS spoofing in the strait for the next 30 days" required>
           <button class="primary" id="brief-go" style="padding:7px 16px">Generate</button></div>
         <div class="row">
-          <label>Template</label><select id="brief-template"><option value="">from the request</option></select>
-          <label>Horizon (days)</label><input type="number" id="brief-days" min="1" max="3660" style="width:80px">
-          <label>At least</label><select id="brief-class"><option value="">UNCLASSIFIED</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option value="TOP_SECRET">TOP SECRET</option></select>
+          <label for="brief-template">Template</label><select id="brief-template"><option value="">from the request</option></select>
+          <label for="brief-days">Horizon (days)</label><input type="number" id="brief-days" min="1" max="3660" style="width:80px">
+          <label for="brief-class">At least</label><select id="brief-class"><option value="">UNCLASSIFIED</option><option>CUI</option><option>CONFIDENTIAL</option><option>SECRET</option><option value="TOP_SECRET">TOP SECRET</option></select>
           <label><input type="checkbox" id="brief-scope"> only the ticked documents</label>
         </div>
       </form>
@@ -168,7 +168,7 @@
       <h2>Entities</h2>
       <form id="ent-form" style="display:block;padding:0;border:0;background:none">
         <div class="row"><input class="wide" type="text" id="ent-q" placeholder="A ship, person, organisation or place: MV Kestrel Dawn, IMO 9481738, MSMA…">
-          <select id="ent-type"><option value="">any type</option><option>vessel</option><option>person</option><option>organization</option><option>location</option><option>aircraft</option><option>event</option></select>
+          <select id="ent-type" aria-label="Entity type"><option value="">any type</option><option>vessel</option><option>person</option><option>organization</option><option>location</option><option>aircraft</option><option>event</option></select>
           <button class="primary" style="padding:7px 16px">Search</button></div>
       </form>
       <div class="status" id="ent-status"></div>
@@ -379,7 +379,7 @@ async function loadDocs() {
   if (!docs.length) { list.append(el("li", { class: "empty" }, "No documents yet.")); return; }
   for (const d of docs) {
     list.append(el("li", {},
-      el("span", {}, el("input", { type: "checkbox", class: "doc-pick", value: d.id, title: "Use in briefings" }), d.title,
+      el("span", {}, el("input", { type: "checkbox", class: "doc-pick", value: d.id, title: "Use in briefings", "aria-label": `Use ${d.title} in briefings` }), d.title,
         el("small", {}, `${d.classification} · ${d.chunk_count} chunks · ${d.metadata.filename || d.mime_type}`)),
       el("button", { title: "Remove", onclick: async () => { if (confirm(`Remove “${d.title}”?`)) { await api(`/api/documents/${d.id}`, { method: "DELETE" }); loadDocs(); } } }, "✕")));
   }
