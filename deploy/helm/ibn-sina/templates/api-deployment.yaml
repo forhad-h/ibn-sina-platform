@@ -41,11 +41,14 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          # a hard rule: with ScheduleAnyway a rolling restart could leave every replica on one machine (seen in
-          # CI's spread drill). Honor leaves out machines the API can't run on (cordoned for a drain, control
-          # plane), so a drain still reschedules and a one-machine cluster still runs every replica.
+          # A rolling restart left every replica on one machine in CI's spread drill: the old replicas, still
+          # shutting down, counted towards the spread. matchLabelKeys spreads each revision's replicas among
+          # themselves; DoNotSchedule makes it a rule, not a preference; Honor leaves out machines the API can't
+          # run on (cordoned for a drain, the control plane), so a drain still reschedules and a one-machine
+          # cluster still runs every replica.
           whenUnsatisfiable: DoNotSchedule
           nodeTaintsPolicy: Honor
+          matchLabelKeys: [pod-template-hash]
           labelSelector:
             matchLabels:
               {{- include "ibn-sina.apiSelector" . | nindent 14 }}
