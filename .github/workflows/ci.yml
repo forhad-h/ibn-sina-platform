@@ -346,7 +346,7 @@ jobs:
     # the primary while analysts keep asking, switches off the primary's whole machine, then rebuilds the database in
     # a new namespace from its object storage backups (an in-cluster RustFS bucket).
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 75
     env:
       # the API and database settings both installs share, and the test bucket (deploy/kind/rustfs.yaml)
       COMMON_HELM_ARGS: >-
@@ -417,7 +417,7 @@ jobs:
         run: scripts/k8s_db_failover_drill.sh
       - name: Switch off the database primary's machine while analysts keep asking, and check it fails over and rejoins
         run: scripts/k8s_db_machine_loss_drill.sh
-      - name: Rebuild the database in a new namespace from its object storage backups alone, and check nothing is missing
+      - name: Rebuild the database from its object storage backups alone, to the latest point and to before a bad change
         env:
           DR_HELM_ARGS: ${{ env.COMMON_HELM_ARGS }}
         run: scripts/k8s_db_object_store_drill.sh
@@ -434,6 +434,9 @@ jobs:
           kubectl -n ibn-sina-dr get all,pvc,events -o wide || true
           kubectl -n ibn-sina-dr get clusters.postgresql.cnpg.io -o yaml || true
           kubectl -n ibn-sina-dr logs -l cnpg.io/cluster=ibn-sina-pg --all-containers --tail 100 --prefix || true
+          kubectl -n ibn-sina-pitr get all,pvc,events -o wide || true
+          kubectl -n ibn-sina-pitr get clusters.postgresql.cnpg.io -o yaml || true
+          kubectl -n ibn-sina-pitr logs -l cnpg.io/cluster=ibn-sina-pg --all-containers --tail 100 --prefix || true
           kubectl -n object-store logs deployment/rustfs --tail 50 || true
 
   kubernetes-cni:
