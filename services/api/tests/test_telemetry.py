@@ -170,7 +170,7 @@ def test_spans_and_metrics_reach_an_otlp_http_receiver():
         assert "ibn_sina.answers" in names
         logs = [lr for r in got["/v1/logs"] for rl in r.resource_logs for sl in rl.scope_logs for lr in sl.log_records]
         assert [lr.body.string_value for lr in logs] == ["entity linking failed for %s"]
-        assert logs[0].trace_id == spans[0].trace_id and logs[0].severity_text == "WARNING"
+        assert logs[0].trace_id == spans[0].trace_id and logs[0].severity_text == "WARN"
         assert "Kestrel" not in str(got["/v1/logs"])
     finally:
         telemetry.stop_telemetry()
@@ -226,3 +226,15 @@ def test_no_log_call_formats_its_message_itself():
     offenders = [f"{p.relative_to(src)}:{n}" for p in src.rglob("*.py")
                  for n, line in enumerate(p.read_text().splitlines(), 1) if pattern.search(line)]
     assert offenders == []
+
+
+def test_log_severity_names_match_the_shared_log_stream():
+    """bayt-al-hikma's OtlpLogStream (0.19.0) sends OpenTelemetry's short names; Ibn Sina must send the same, so one
+    OpenObserve query finds every platform's warnings and failures."""
+    import logging
+
+    from ibn_sina.telemetry import _SEVERITY, _SEVERITY_TEXT
+
+    names = {lvl: _SEVERITY_TEXT[next(n for floor, n in _SEVERITY if lvl >= floor)]
+             for lvl in (logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL)}
+    assert names == {logging.INFO: "INFO", logging.WARNING: "WARN", logging.ERROR: "ERROR", logging.CRITICAL: "FATAL"}
