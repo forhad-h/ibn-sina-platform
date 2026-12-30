@@ -11,6 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30  # a hung download or cluster fails the job instead of holding it for six hours
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -181,6 +182,7 @@ jobs:
     # Sign-in against a real Keycloak with the development realm: login form, PKCE, roles, clearance, refresh;
     # then the same in Chromium through the web page (e2e/test_signin.py).
     runs-on: ubuntu-latest
+    timeout-minutes: 20  # a hung download or cluster fails the job instead of holding it for six hours
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -208,7 +210,8 @@ jobs:
       - name: Install Playwright, Chromium and Firefox
         run: |
           pip install pytest-playwright
-          python -m playwright install --with-deps chromium firefox
+          # a browser download can hang (seen once in CI, for 20 minutes): give each try ten minutes, three tries
+          for i in 1 2 3; do timeout 600 python -m playwright install --with-deps chromium firefox && break; [ "$i" = 3 ] && exit 1; sleep 10; done
       - name: Sign in through Keycloak's login page in a real browser
         env:
           IBN_SINA_STORE: memory
@@ -236,6 +239,7 @@ jobs:
     # deploy/k8s on a real cluster (kind): the dev overlay with two API replicas and Postgres, checked end to end by
     # scripts/k8s_smoke.sh. The production overlay and the GPU components are schema-checked (no GPUs in CI).
     runs-on: ubuntu-latest
+    timeout-minutes: 50  # a hung download or cluster fails the job instead of holding it for six hours
     steps:
       - uses: actions/checkout@v4
       - name: Install kustomize and kubeconform
@@ -341,6 +345,7 @@ jobs:
     # kind's own (kubernetes job): the API reaches the internet, then with networkPolicy.egress.enabled it can't,
     # while DNS, the database and a cited answer through the Service still work (scripts/k8s_egress_drill.sh).
     runs-on: ubuntu-latest
+    timeout-minutes: 25  # a hung download or cluster fails the job instead of holding it for six hours
     strategy:
       fail-fast: false
       matrix:
@@ -401,6 +406,7 @@ jobs:
     # running Ibn Sina with the samples loaded (e2e/test_browser.py): upload, ask with citations, research mode, a
     # briefing downloaded and verified, an entity dossier with evidence, and an analysis run to review.
     runs-on: ubuntu-latest
+    timeout-minutes: 20  # a hung download or cluster fails the job instead of holding it for six hours
     strategy:
       fail-fast: false
       matrix:
@@ -413,7 +419,8 @@ jobs:
       - name: Install Ibn Sina, Playwright and ${{ matrix.browser }}
         run: |
           pip install -e "services/api[dev]" pytest-playwright
-          python -m playwright install --with-deps ${{ matrix.browser }}
+          # a browser download can hang: give each try ten minutes, three tries
+          for i in 1 2 3; do timeout 600 python -m playwright install --with-deps ${{ matrix.browser }} && break; [ "$i" = 3 ] && exit 1; sleep 10; done
           npm install --silent --no-audit --no-fund --prefix /tmp/axe axe-core@4
       - name: Start Ibn Sina with the samples loaded
         env:
@@ -444,6 +451,7 @@ jobs:
     # infra/observability stack from its pinned release, included by deploy/compose.observability.yml, with the API
     # running in its container next to it (the setup docs/observability.md describes).
     runs-on: ubuntu-latest
+    timeout-minutes: 20  # a hung download or cluster fails the job instead of holding it for six hours
     steps:
       - uses: actions/checkout@v4
       - name: Fetch bayt-al-hikma (pinned release) and start Ibn Sina with the shared telemetry stack
@@ -471,6 +479,7 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 30  # a hung download or cluster fails the job instead of holding it for six hours
     steps:
       - uses: actions/checkout@v4
       - name: Build API image
