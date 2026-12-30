@@ -123,6 +123,10 @@ def resource_attributes(settings: TelemetrySettings) -> dict[str, str]:
 
 LOGGERS = ("ibn_sina", "uvicorn.error")  # whose records are exported; not the root logger (libraries log URLs)
 _SEVERITY = ((logging.CRITICAL, 21), (logging.ERROR, 17), (logging.WARNING, 13), (logging.INFO, 9))
+# OpenTelemetry's short severity names, the ones bayt-al-hikma's OtlpLogStream (0.19.0) sends for every Node service,
+# so one query (severity IN ('ERROR', 'FATAL'), severity = 'WARN') finds every platform's records in OpenObserve.
+# Python's own names (WARNING, CRITICAL) would be missed by those queries.
+_SEVERITY_TEXT = {21: "FATAL", 17: "ERROR", 13: "WARN", 9: "INFO", 5: "DEBUG"}
 
 
 class TemplateLogHandler(logging.Handler):
@@ -149,7 +153,7 @@ class TemplateLogHandler(logging.Handler):
             if record.exc_info and record.exc_info[0] is not None:
                 attributes["exception.type"] = record.exc_info[0].__name__
             self._logger.emit(timestamp=int(record.created * 1e9), severity_number=SeverityNumber(number),
-                              severity_text=record.levelname, body=_template(record), attributes=attributes)
+                              severity_text=_SEVERITY_TEXT[number], body=_template(record), attributes=attributes)
         except Exception:  # noqa: BLE001 - logging must never fail the code that logs
             self.handleError(record)
 

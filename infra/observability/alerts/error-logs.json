@@ -7,7 +7,7 @@
   "enabled": true,
   "query_condition": {
     "type": "sql",
-    "sql": "SELECT body, count(*) AS times FROM \"default\" WHERE service_name = 'ibn-sina-api' AND severity IN ('ERROR', 'CRITICAL') GROUP BY body"
+    "sql": "SELECT body, count(*) AS times FROM \"default\" WHERE service_name = 'ibn-sina-api' AND severity IN ('ERROR', 'FATAL') GROUP BY body"
   },
   "trigger_condition": {
     "period": 5,

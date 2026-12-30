@@ -70,7 +70,10 @@ above; libraries' loggers are left out because they log URLs and request details
 
 * the message template as written in the code (`"entity linking failed for %s: %s"`), never the values filled
   into it, which can be entity names, schedule names or ids;
-* the severity, the logger, the code location (`code.function.name`, `code.file.path`, `code.line.number`);
+* the severity, with OpenTelemetry's short names (`INFO`, `WARN`, `ERROR`, `FATAL`), the ones bayt-al-hikma's
+  `OtlpLogStream` (0.19.0) sends for the Node services, so one OpenObserve query finds every platform's warnings and
+  failures (Python's own `WARNING` and `CRITICAL` would be missed by it);
+* the logger, the code location (`code.function.name`, `code.file.path`, `code.line.number`);
 * `exception.type` when an exception was logged, never its message or traceback text;
 * the trace and span it happened in, so OpenObserve links a log line to its request.
 

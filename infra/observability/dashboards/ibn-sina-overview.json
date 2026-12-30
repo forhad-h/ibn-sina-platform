@@ -515,7 +515,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT histogram(_timestamp, '1 minute') AS x_axis_1, SUM(CASE WHEN severity IN ('ERROR', 'CRITICAL') THEN 1 ELSE 0 END) AS y_axis_1, SUM(CASE WHEN severity = 'WARNING' THEN 1 ELSE 0 END) AS y_axis_2, SUM(CASE WHEN severity = 'INFO' THEN 1 ELSE 0 END) AS y_axis_3 FROM \"default\" WHERE service_name = 'ibn-sina-api' GROUP BY x_axis_1 ORDER BY x_axis_1",
+              "query": "SELECT histogram(_timestamp, '1 minute') AS x_axis_1, SUM(CASE WHEN severity IN ('ERROR', 'FATAL') THEN 1 ELSE 0 END) AS y_axis_1, SUM(CASE WHEN severity = 'WARN' THEN 1 ELSE 0 END) AS y_axis_2, SUM(CASE WHEN severity = 'INFO' THEN 1 ELSE 0 END) AS y_axis_3 FROM \"default\" WHERE service_name = 'ibn-sina-api' GROUP BY x_axis_1 ORDER BY x_axis_1",
               "customQuery": true,
               "fields": {
                 "stream": "default",
@@ -591,7 +591,7 @@
           "queryType": "sql",
           "queries": [
             {
-              "query": "SELECT * FROM \"default\" WHERE service_name = 'ibn-sina-api' AND severity IN ('WARNING', 'ERROR', 'CRITICAL') ORDER BY _timestamp DESC LIMIT 50",
+              "query": "SELECT * FROM \"default\" WHERE service_name = 'ibn-sina-api' AND severity IN ('WARN', 'ERROR', 'FATAL') ORDER BY _timestamp DESC LIMIT 50",
               "customQuery": true,
               "fields": {
                 "stream": "default",
