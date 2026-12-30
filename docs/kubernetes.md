@@ -148,6 +148,12 @@ runs the same end-to-end check, then `scripts/k8s_db_failover_drill.sh`: it chec
 machines, a synchronous standby and pgvector, writes a marker row, and crashes the primary while ten analysts keep
 asking. A standby must be promoted within two minutes, the marker row must be on it, at least 90% of requests must
 succeed across the failover and every request afterwards, and the old primary must rejoin as a standby.
+Before that the job takes a backup from the backup CronJob and restores it into a fresh database as the app user
+(`scripts/k8s_restore_drill.sh`, which works with either database; restoring as a non-superuser is what a managed
+database allows). After it, `scripts/k8s_db_machine_loss_drill.sh` switches off the primary's whole machine while
+analysts ask from another one: a standby must be promoted within four minutes (Kubernetes first has to notice the
+machine is gone), the marker row must survive, every request must succeed once it has failed over with the machine
+still off, and when the machine comes back its instance must rejoin as a standby.
 
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
@@ -163,8 +169,8 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), the replicated database has only lost its primary pod on kind (not a whole machine or zone, and not with the
-operator's backups to object storage, which need a storage account), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
+CI), the replicated database has lost its primary pod and its primary's machine on kind (not a cloud zone, and not
+with the operator's backups to object storage, which need a storage account), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
 nodes, or a cloud zone failing, which can differ from switched-off machines), the egress policy has been checked with kind's network plugin, Calico and
 Cilium (CI's `kubernetes-cni` job) but not a cloud provider's own plugin, and the GPU components have never started
 (no GPUs). The chart is not

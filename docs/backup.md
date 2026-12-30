@@ -60,7 +60,10 @@ and access limited to the people who may restore.
    (and pause the HPA, or set `autoscaling.enabled=false` for the duration).
 2. Restore the dump into an empty database (drop and recreate it, or use a new one and change
    `IBN_SINA_DATABASE_URL`): `pg_restore --no-owner --no-privileges --exit-on-error -d <database> <dump>`. The
-   pgvector extension is in the dump; the database server needs pgvector installed.
+   pgvector extension is in the dump; the database server needs pgvector installed. Where you restore as a user that
+   isn't a superuser (a managed database, or the replicated one), have an administrator run `CREATE EXTENSION
+   vector` in the new database first, and leave the extension's comment out of the restore:
+   `pg_restore --list <dump> | grep -v ' COMMENT - EXTENSION ' > list` then add `--use-list=list` to the command.
 3. Start the API again and check the audit chain: `kubectl -n ibn-sina exec deploy/ibn-sina-api -- ibn-sina audit
    verify`. It walks every record; a restore that lost or changed records shows up as a broken chain. Compare the
    `head` hash with one you anchored elsewhere before the incident, if you keep one.

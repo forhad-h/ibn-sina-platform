@@ -51,8 +51,9 @@ k rollout status "deployment/$REL-api" --timeout=300s
 replicas=$(k get deployment "$REL-api" -o jsonpath='{.spec.replicas}')
 outside() {  # the zone of an API replica outside the database's zone, if any
   while read -r pod node; do
-    z=$(zone_of "$node"); [ "$z" != "$db_zone" ] && { echo "$z"; return; }
+    z=$(zone_of "$node"); [ "$z" != "$db_zone" ] && { echo "$z"; return 0; }
   done < <(live_api)
+  return 0  # none: without this the loop's last failed test ends the script (set -e) inside target=$(outside)
 }
 target=$(outside)
 if [ -z "$target" ]; then
