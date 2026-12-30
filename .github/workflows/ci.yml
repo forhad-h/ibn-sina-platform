@@ -342,10 +342,10 @@ jobs:
 
   kubernetes-db:
     # The Helm chart with replicatedPostgresql (CloudNativePG: one primary, two standbys, synchronous replication) on
-    # a kind cluster with three workers. Installs, checks end to end, then crashes the primary while analysts keep
-    # asking (scripts/k8s_db_failover_drill.sh).
+    # a kind cluster with three workers. Installs, checks end to end, backs up and restores as the app user, crashes
+    # the primary while analysts keep asking, then switches off the primary's whole machine.
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -382,10 +382,14 @@ jobs:
           helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina -f deploy/helm/ibn-sina/values-replicated-db.yaml \
             --set image.tag=dev --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
             --set resources.requests.memory=512Mi --set replicatedPostgresql.resources.requests.cpu=100m \
-            --set replicatedPostgresql.resources.requests.memory=256Mi
+            --set replicatedPostgresql.resources.requests.memory=256Mi --set backup.enabled=true
           scripts/k8s_smoke.sh
+      - name: Back up the replicated database, restore it as the app user into a fresh database and check it
+        run: scripts/k8s_restore_drill.sh
       - name: Crash the database primary while analysts keep asking, and check a standby takes over with no lost write
         run: scripts/k8s_db_failover_drill.sh
+      - name: Switch off the database primary's machine while analysts keep asking, and check it fails over and rejoins
+        run: scripts/k8s_db_machine_loss_drill.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true
