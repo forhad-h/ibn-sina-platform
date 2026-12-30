@@ -1,8 +1,17 @@
-# The kind cluster CI tests on: a control plane and two workers, so the API's replicas can be spread over machines
-# and one machine can be emptied (drained) while the API keeps answering (scripts/k8s_spread_drill.sh).
+# The kind cluster CI tests on: a control plane and three workers in two zones (two in zone-a, one in zone-b), so
+# the API's replicas can be spread over machines and zones, and one machine can be emptied (drained) while the API
+# keeps answering (scripts/k8s_spread_drill.sh). Two workers share zone-a so that spreading over machines alone
+# could leave every replica in one zone: only the zone rule puts one in zone-b.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes:
   - role: control-plane
   - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-a
   - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-a
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-b
