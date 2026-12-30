@@ -52,6 +52,21 @@ spec:
           labelSelector:
             matchLabels:
               {{- include "ibn-sina.apiSelector" . | nindent 14 }}
+        {{- with .Values.zoneSpread }}
+        {{- if .enabled }}
+        # Across zones (topology.kubernetes.io/zone, set by cloud providers), so losing a zone leaves replicas
+        # elsewhere. A preference by default: with DoNotSchedule, machines without the zone label can't take
+        # replicas at all, so set zoneSpread.whenUnsatisfiable=DoNotSchedule only where every machine has one.
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: {{ .whenUnsatisfiable }}
+          nodeTaintsPolicy: Honor
+          matchLabelKeys: [pod-template-hash]
+          labelSelector:
+            matchLabels:
+              {{- include "ibn-sina.apiSelector" $ | nindent 14 }}
+        {{- end }}
+        {{- end }}
       terminationGracePeriodSeconds: 60
       containers:
         - name: api
