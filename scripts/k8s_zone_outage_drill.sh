@@ -49,11 +49,26 @@ db_zone=$(zone_of "$db_node")
 [ -n "$db_zone" ] || { echo "the machines have no zone labels"; exit 1; }
 k rollout status "deployment/$REL-api" --timeout=300s
 replicas=$(k get deployment "$REL-api" -o jsonpath='{.spec.replicas}')
-target=""
-while read -r pod node; do
-  z=$(zone_of "$node"); [ "$z" != "$db_zone" ] && { target=$z; break; }
-done < <(live_api)
-[ -n "$target" ] || { echo "no API replica outside the database's zone ($db_zone) to lose"; exit 1; }
+outside() {  # the zone of an API replica outside the database's zone, if any
+  while read -r pod node; do
+    z=$(zone_of "$node"); [ "$z" != "$db_zone" ] && { echo "$z"; return; }
+  done < <(live_api)
+}
+target=$(outside)
+if [ -z "$target" ]; then
+  # Zone spread is a preference (ScheduleAnyway), so after earlier drills every replica can sit in the database's
+  # zone. Move one out: keep the database's zone closed to new pods while one of its replicas is replaced.
+  echo "every API replica is in the database's zone ($db_zone); moving one to another zone"
+  mapfile -t dbz < <(kubectl get nodes -l "topology.kubernetes.io/zone=$db_zone" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+  kubectl cordon "${dbz[@]}" >/dev/null
+  k delete pod "$(live_api | head -n 1 | cut -d' ' -f1)" --wait=false >/dev/null
+  sleep 5
+  k rollout status "deployment/$REL-api" --timeout=300s || true
+  kubectl uncordon "${dbz[@]}" >/dev/null
+  k rollout status "deployment/$REL-api" --timeout=300s
+  target=$(outside)
+fi
+[ -n "$target" ] || { live_api; echo "no API replica outside the database's zone ($db_zone) to lose"; exit 1; }
 mapfile -t down < <(kubectl get nodes -l "topology.kubernetes.io/zone=$target" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
 tolerate=$(k get deployment "$REL-api" -o json | jq -r '[.spec.template.spec.tolerations[]? | select(.key=="node.kubernetes.io/unreachable") | .tolerationSeconds][0] // 300')
 echo "losing zone $target (${down[*]}); database in $db_zone on $db_node; API replicas wait ${tolerate}s on a lost machine"

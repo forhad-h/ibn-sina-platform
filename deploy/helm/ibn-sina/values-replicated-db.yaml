@@ -1,0 +1,8 @@
+# A replicated Postgres (one primary, two standbys, synchronous replication, automatic failover) instead of the single
+# in-cluster one. Needs the CloudNativePG operator installed first (docs/kubernetes.md). Use on its own for a trial
+# or on top of values-production.yaml; with production's secrets.existingSecret, point its IBN_SINA_DATABASE_URL at
+# the read-write Service, ibn-sina-pg-rw, and give the database password through replicatedPostgresql.existingSecret.
+postgresql:
+  enabled: false
+replicatedPostgresql:
+  enabled: true

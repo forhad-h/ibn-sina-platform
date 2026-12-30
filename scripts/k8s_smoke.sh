@@ -6,7 +6,11 @@ set -euo pipefail
 NS="${IBN_SINA_NAMESPACE:-ibn-sina}"
 k() { kubectl -n "$NS" "$@"; }
 
-k rollout status statefulset/ibn-sina-db --timeout=240s
+if k get statefulset/ibn-sina-db >/dev/null 2>&1; then
+  k rollout status statefulset/ibn-sina-db --timeout=240s
+elif k get clusters.postgresql.cnpg.io ibn-sina-pg >/dev/null 2>&1; then  # replicated Postgres (CloudNativePG)
+  k wait --for=condition=Ready clusters.postgresql.cnpg.io/ibn-sina-pg --timeout=600s
+fi
 k rollout status deployment/ibn-sina-api --timeout=420s
 ready=$(k get deployment ibn-sina-api -o jsonpath='{.status.readyReplicas}')
 [ "$ready" -ge 2 ] || { echo "only $ready API replicas ready"; exit 1; }

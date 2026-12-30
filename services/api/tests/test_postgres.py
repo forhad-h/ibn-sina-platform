@@ -329,3 +329,19 @@ def test_briefing_files_in_postgres_are_shared_by_replicas(pg):
     finally:
         first.close()
         second.close()
+
+
+def test_pool_replaces_connections_the_server_dropped(pg):
+    """After a database failover every pooled connection is dead. The pool must hand out live ones, not fail."""
+    import psycopg
+
+    pg.store.ping()
+    with psycopg.connect(URL, autocommit=True) as admin:
+        killed = admin.execute(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'"
+        ).fetchone()[0]
+    assert killed >= 1
+    for _ in range(3):
+        pg.store.ping()
+    assert pg.store.list_documents() == []
