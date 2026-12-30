@@ -320,6 +320,10 @@ jobs:
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm
         run: scripts/k8s_egress_drill.sh
+      - name: Switch off a zone while analysts keep asking, and check the API replaces its replicas and recovers
+        env:
+          IBN_SINA_NAMESPACE: ibn-sina-helm
+        run: scripts/k8s_zone_outage_drill.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true
