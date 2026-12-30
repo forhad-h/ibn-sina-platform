@@ -53,7 +53,7 @@ nodes=$(k get pods -l "cnpg.io/cluster=$PG" -o jsonpath='{range .items[*]}{.spec
 echo "ok: $instances database instances on $nodes machines, primary $old"
 sync=$(sql "$old" "SELECT count(*) FROM pg_stat_replication WHERE sync_state IN ('sync','quorum')")
 [ "$sync" -ge 1 ] || { sql "$old" "SELECT application_name, state, sync_state FROM pg_stat_replication"; echo "no synchronous standby"; exit 1; }
-echo "ok: $sync synchronous standby (a commit waits for it)"
+echo "ok: $sync standbys in synchronous replication (a commit waits for one)"
 [ "$(sql "$old" "SELECT count(*) FROM pg_extension WHERE extname='vector'")" = 1 ] || { echo "pgvector is not installed"; exit 1; }
 
 marker="failover-$(date +%s)"
