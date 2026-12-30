@@ -99,11 +99,19 @@ filesystem; ready and healthy through the Service; samples ingested and a cited 
 by one replica that each replica downloads and verifies; and a rolling restart after which the documents are still
 there. The job then removes that deployment, installs the Helm chart instead and runs the same checks on it.
 
-The kind cluster has a control plane and two worker machines (`deploy/kind/multi-node.yaml`). After installing the
-chart, `scripts/k8s_spread_drill.sh` checks the API's replicas run on different machines, then empties (drains) the
+The kind cluster has a control plane and three worker machines in two zones, two in zone-a and one in zone-b
+(`deploy/kind/multi-node.yaml`), so spreading over machines alone could leave every replica in zone-a. After
+installing the chart, `scripts/k8s_spread_drill.sh` checks the API's replicas run on different machines and in
+both zones, then empties (drains) the
 machine with an API replica but not the database while ten analysts keep asking questions from a pod on the other
 machine. The PodDisruptionBudget must allow the eviction without the API going down, the replica must come back
-ready elsewhere, at least 99% of requests must succeed, and once the machine returns the API must spread out again.
+ready elsewhere, at least 99% of requests must succeed, and once the machine returns the API must spread out again
+over machines and zones.
+
+The spread rules: across machines it is a rule (`DoNotSchedule`) that counts each rollout's replicas among
+themselves and leaves out machines the API can't run on; across zones (`topology.kubernetes.io/zone`) it is a
+preference, because with a rule machines without a zone label couldn't take replicas at all. Where every machine
+has a zone, set `zoneSpread.whenUnsatisfiable=DoNotSchedule` (Helm) to make it a rule too.
 
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
@@ -119,6 +127,7 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), scaling has been seen only on kind (not with the cluster autoscaler adding nodes), the egress policy has been checked with kind's network plugin and
+CI), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
+nodes, or a real zone going down), the egress policy has been checked with kind's network plugin and
 Calico (CI's `kubernetes-calico` job) but not Cilium, and the GPU components have never started (no GPUs). The chart is not
 published to a chart repository; install it from the repository.
