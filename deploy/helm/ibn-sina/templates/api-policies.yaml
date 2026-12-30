@@ -76,6 +76,9 @@ spec:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
     - to:
+        # Pods in the cluster, by selector: Cilium doesn't match pod addresses against ipBlock (only traffic leaving
+        # the cluster), so without this the API loses its database under Cilium (found by CI's kubernetes-cni job).
+        - namespaceSelector: {}
         {{- range .Values.networkPolicy.egress.cidrs }}
         - ipBlock:
             cidr: {{ . }}
