@@ -332,13 +332,18 @@ jobs:
           kubectl -n ibn-sina-helm get networkpolicy -o yaml || true
           kubectl top pods -A || true
 
-  kubernetes-calico:
-    # The chart's egress policy under Calico, the network plugin many clusters use, as well as under kind's own
-    # (kubernetes job): the API reaches the internet, then with networkPolicy.egress.enabled it can't, while DNS,
-    # the database and a cited answer through the Service still work (scripts/k8s_egress_drill.sh).
+  kubernetes-cni:
+    # The chart's egress policy under the network plugins many clusters use, Calico and Cilium, as well as under
+    # kind's own (kubernetes job): the API reaches the internet, then with networkPolicy.egress.enabled it can't,
+    # while DNS, the database and a cited answer through the Service still work (scripts/k8s_egress_drill.sh).
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: [calico, cilium]
     env:
       CALICO_VERSION: v3.29.1
+      CILIUM_VERSION: 1.16.5
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -348,25 +353,35 @@ jobs:
         run: docker build -f services/api/Dockerfile -t ibn-sina-api:dev .
       - uses: helm/kind-action@v1
         with:
-          cluster_name: ibn-sina-calico
-          config: deploy/kind/calico.yaml
+          cluster_name: ibn-sina-${{ matrix.plugin }}
+          config: deploy/kind/${{ matrix.plugin }}.yaml
       - name: Install Calico
+        if: matrix.plugin == 'calico'
         run: |
           kubectl apply -f "https://raw.githubusercontent.com/projectcalico/calico/${CALICO_VERSION}/manifests/calico.yaml"
           kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
           kubectl -n kube-system rollout status deployment/calico-kube-controllers --timeout=300s
-          kubectl wait --for=condition=Ready nodes --all --timeout=300s
+      - name: Install Cilium
+        if: matrix.plugin == 'cilium'
+        run: |
+          helm repo add cilium https://helm.cilium.io/
+          helm install cilium cilium/cilium --version "$CILIUM_VERSION" -n kube-system \
+            --set image.pullPolicy=IfNotPresent --set ipam.mode=kubernetes --set operator.replicas=1
+          kubectl -n kube-system rollout status daemonset/cilium --timeout=300s
+          kubectl -n kube-system rollout status deployment/cilium-operator --timeout=300s
+      - name: Wait for the machines
+        run: kubectl wait --for=condition=Ready nodes --all --timeout=300s
       - name: Install the Helm chart and check it end to end
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm
         run: |
-          kind load docker-image ibn-sina-api:dev --name ibn-sina-calico
+          kind load docker-image ibn-sina-api:dev --name ibn-sina-${{ matrix.plugin }}
           scripts/k8s-dev-secrets.sh
           helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina-helm --set image.tag=dev \
             --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
             --set resources.requests.memory=512Mi --set autoscaling.enabled=false
           scripts/k8s_smoke.sh
-      - name: Turn on the egress policy under Calico and check the API loses the internet but keeps its database
+      - name: Turn on the egress policy under ${{ matrix.plugin }} and check the API loses the internet but keeps its database
         env:
           IBN_SINA_NAMESPACE: ibn-sina-helm
         run: scripts/k8s_egress_drill.sh

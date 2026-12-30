@@ -20,6 +20,9 @@ spec:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
     - to:  # Postgres, Keycloak and the model servers inside the cluster's private ranges
+        # Pods in the cluster, by selector: Cilium doesn't match pod addresses against ipBlock (only traffic leaving
+        # the cluster), so without this the API loses its database under Cilium (found by CI's kubernetes-cni job).
+        - namespaceSelector: {}
         - ipBlock:
             cidr: 10.0.0.0/8
         - ipBlock:
