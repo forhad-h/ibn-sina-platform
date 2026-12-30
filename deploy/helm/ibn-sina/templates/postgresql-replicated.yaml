@@ -38,6 +38,19 @@ spec:
       dataDurability: required
   {{- end }}
   bootstrap:
+    {{- if .restore.enabled }}
+    # rebuilt from the backups and transaction logs another install archived (disaster recovery)
+    recovery:
+      source: restore-source
+      database: {{ $.Values.postgresql.database }}
+      owner: {{ $.Values.postgresql.user }}
+      secret:
+        name: {{ .existingSecret | default (printf "%s-app" $name) }}
+      {{- with .restore.targetTime }}
+      recoveryTarget:
+        targetTime: {{ . | quote }}
+      {{- end }}
+    {{- else }}
     initdb:
       database: {{ $.Values.postgresql.database }}
       owner: {{ $.Values.postgresql.user }}
@@ -45,6 +58,26 @@ spec:
         name: {{ .existingSecret | default (printf "%s-app" $name) }}
       postInitApplicationSQL:
         - CREATE EXTENSION IF NOT EXISTS vector
+    {{- end }}
+  {{- if .restore.enabled }}
+  externalClusters:
+    - name: restore-source
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ $name }}-store
+          serverName: {{ required "replicatedPostgresql.restore.serverName: the archive to rebuild from" .restore.serverName }}
+  {{- end }}
+  {{- if .objectStore.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $name }}-store
+        {{- with .objectStore.serverName }}
+        serverName: {{ . }}
+        {{- end }}
+  {{- end }}
   storage:
     size: {{ .storage }}
     {{- with .storageClass }}
@@ -58,5 +91,52 @@ spec:
   resources:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+{{- if or .objectStore.enabled .restore.enabled }}
+---
+# Where base backups and every transaction log go (Barman Cloud plugin for CloudNativePG; install it first:
+# docs/kubernetes.md). Any S3-compatible store; a restore reads from it too.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $name }}-store
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+spec:
+  retentionPolicy: {{ .objectStore.retention | quote }}
+  configuration:
+    destinationPath: {{ required "replicatedPostgresql.objectStore.destinationPath (s3://bucket/path)" .objectStore.destinationPath }}
+    {{- with .objectStore.endpointURL }}
+    endpointURL: {{ . }}
+    {{- end }}
+    s3Credentials:
+      {{- if .objectStore.s3Secret }}
+      accessKeyId: {name: {{ .objectStore.s3Secret }}, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: {{ .objectStore.s3Secret }}, key: ACCESS_SECRET_KEY}
+      {{- else }}
+      inheritFromIAMRole: true
+      {{- end }}
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+{{- end }}
+{{- if .objectStore.enabled }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $name }}-backup
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ .objectStore.schedule | quote }}
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: {{ $name }}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
 {{- end }}
 {{- end }}

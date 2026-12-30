@@ -1,0 +1,59 @@
+# A test-only S3-compatible object store (RustFS) for CI's backup-to-object-storage drill. It keeps data in an
+# emptyDir and runs on the control plane, so the drills that switch worker machines off never take it away.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: object-store
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rustfs
+  namespace: object-store
+stringData:
+  RUSTFS_ACCESS_KEY: ci-backup-key
+  RUSTFS_SECRET_KEY: ci-backup-secret-not-for-production
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rustfs
+  namespace: object-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rustfs}
+  template:
+    metadata:
+      labels: {app: rustfs}
+    spec:
+      nodeSelector: {node-role.kubernetes.io/control-plane: ""}
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      securityContext: {runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001}
+      containers:
+        - name: rustfs
+          image: rustfs/rustfs:1.1.0
+          envFrom:
+            - secretRef: {name: rustfs}
+          ports:
+            - {name: s3, containerPort: 9000}
+          readinessProbe:
+            tcpSocket: {port: s3}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: logs, mountPath: /logs}
+      volumes:
+        - {name: data, emptyDir: {}}
+        - {name: logs, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs
+  namespace: object-store
+spec:
+  selector: {app: rustfs}
+  ports:
+    - {name: s3, port: 9000, targetPort: s3}

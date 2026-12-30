@@ -111,6 +111,28 @@ as `replicatedPostgresql.existingSecret`, and point `IBN_SINA_DATABASE_URL` in `
 `ibn-sina-pg-rw`. `replicatedPostgresql.antiAffinity: required` refuses to put two instances on one machine
 (needs as many machines as instances). The nightly backup job works unchanged, since it uses the same address.
 
+#### Continuous backups to object storage, and rebuilding from them
+
+With `replicatedPostgresql.objectStore` on, the database sends a base backup to an S3-compatible bucket every night
+and every transaction log as it fills, so it can be rebuilt up to the last few seconds, in another cluster if this
+one is lost. It uses CloudNativePG's Barman Cloud plugin, which needs cert-manager:
+
+```sh
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml
+kubectl apply -f https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml
+kubectl -n ibn-sina create secret generic ibn-sina-s3 --from-literal=ACCESS_KEY_ID=... --from-literal=ACCESS_SECRET_KEY=...
+helm upgrade --install ibn-sina deploy/helm/ibn-sina -n ibn-sina -f deploy/helm/ibn-sina/values-replicated-db.yaml \
+  --set replicatedPostgresql.objectStore.enabled=true \
+  --set replicatedPostgresql.objectStore.destinationPath=s3://my-bucket/ibn-sina/ \
+  --set replicatedPostgresql.objectStore.s3Secret=ibn-sina-s3      # plus endpointURL for a store that isn't AWS
+```
+
+Leave `s3Secret` empty to use the pod's cloud role instead of keys. Backups older than `retention` (30 days) are
+deleted. To rebuild on a new cluster, install the same way with `replicatedPostgresql.restore.enabled=true`,
+`restore.serverName` set to the old database's name (`ibn-sina-pg` unless you changed `objectStore.serverName`), and
+a new `objectStore.serverName` so the new database doesn't write over the archive it reads. `restore.targetTime`
+stops the replay at a point in time, for example just before a bad change.
+
 ## Tested
 
 CI (`kubernetes` job): the chart passes `helm lint --strict` and its rendered output passes kubeconform with
@@ -154,6 +176,11 @@ database allows). After it, `scripts/k8s_db_machine_loss_drill.sh` switches off 
 analysts ask from another one: a standby must be promoted within four minutes (Kubernetes first has to notice the
 machine is gone), the marker row must survive, every request must succeed once it has failed over with the machine
 still off, and when the machine comes back its instance must rejoin as a standby.
+Last, `scripts/k8s_db_object_store_drill.sh` checks the object storage backups against an in-cluster RustFS bucket
+(`deploy/kind/rustfs.yaml`): logs must be archiving, a base backup must finish, and a marker row written after it
+must reach the archive. Then a second install in a new namespace rebuilds its database from the bucket alone. It must
+have the same documents, chunks, briefings, briefing files and audit records, the marker row (replayed from the
+logs, not the base backup), an audit chain that verifies through its API, and it must archive its own logs.
 
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
@@ -169,8 +196,9 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), the replicated database has lost its primary pod and its primary's machine on kind (not a cloud zone, and not
-with the operator's backups to object storage, which need a storage account), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
+CI), the replicated database has lost its primary pod and its primary's machine on kind (not a cloud zone), its
+object storage backups have been checked against RustFS (not AWS S3, Google Cloud Storage or Azure, or with a cloud
+role instead of keys), a rebuild to a chosen point in time (`restore.targetTime`) hasn't been run, scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
 nodes, or a cloud zone failing, which can differ from switched-off machines), the egress policy has been checked with kind's network plugin, Calico and
 Cilium (CI's `kubernetes-cni` job) but not a cloud provider's own plugin, and the GPU components have never started
 (no GPUs). The chart is not

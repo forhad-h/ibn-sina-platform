@@ -119,6 +119,24 @@ replicatedPostgresql:
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 2Gi}
+  # Continuous backups to object storage: a base backup on `schedule` and every transaction log as it fills, so the
+  # database can be rebuilt up to the last few seconds, in another cluster if this one is lost. Needs the Barman Cloud
+  # plugin (docs/kubernetes.md) and an S3-compatible bucket.
+  objectStore:
+    enabled: false
+    destinationPath: ""              # s3://bucket/path
+    endpointURL: ""                  # for an S3-compatible store that isn't AWS, e.g. http://rustfs:9000
+    s3Secret: ""                     # a Secret with ACCESS_KEY_ID and ACCESS_SECRET_KEY; empty: the pod's cloud role
+    serverName: ""                   # the folder in the bucket; empty: the database's name (ibn-sina-pg)
+    retention: 30d                   # base backups and logs older than this are deleted
+    schedule: "0 30 2 * * *"         # with seconds first: 02:30:00 daily
+  # Build this install's database from another install's archive instead of starting empty (disaster recovery).
+  # Uses objectStore's bucket settings; give this install its own objectStore.serverName so it doesn't write over
+  # the archive it reads.
+  restore:
+    enabled: false
+    serverName: ""                   # the archive to rebuild from, e.g. ibn-sina-pg
+    targetTime: ""                   # empty: as late as the archive goes; or e.g. "2027-01-05 09:00:00+00"
 
 # Nightly pg_dump of the database (documents, conversations, briefings, the audit chain) to a volume, keeping the
 # last `keepDays` days. Works with the in-cluster Postgres or your own (it uses IBN_SINA_DATABASE_URL). Restoring is

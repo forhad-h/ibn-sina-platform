@@ -8,6 +8,11 @@ the rendered briefing files under `IBN_SINA_DATA_DIR`.
 
 ## Kubernetes (Helm)
 
+With the replicated database, `replicatedPostgresql.objectStore` also sends a base backup and every transaction log
+to an S3-compatible bucket, so the database can be rebuilt up to the last few seconds, or to a chosen time, in another
+cluster. Setting it up and rebuilding from it are in docs/kubernetes.md ("Continuous backups to object storage").
+The nightly dump below still works alongside it.
+
 `backup.enabled: true` (on in `values-production.yaml`) adds a CronJob that runs `pg_dump --format=custom` every
 night at 02:15 against `IBN_SINA_DATABASE_URL`, checks the dump is readable with `pg_restore --list`, and keeps the
 last 7 days on a volume (`ibn-sina-backups`, kept when the chart is uninstalled). Change `backup.schedule`,

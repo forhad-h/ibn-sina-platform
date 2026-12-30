@@ -343,9 +343,19 @@ jobs:
   kubernetes-db:
     # The Helm chart with replicatedPostgresql (CloudNativePG: one primary, two standbys, synchronous replication) on
     # a kind cluster with three workers. Installs, checks end to end, backs up and restores as the app user, crashes
-    # the primary while analysts keep asking, then switches off the primary's whole machine.
+    # the primary while analysts keep asking, switches off the primary's whole machine, then rebuilds the database in
+    # a new namespace from its object storage backups (an in-cluster RustFS bucket).
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 65
+    env:
+      # the API and database settings both installs share, and the test bucket (deploy/kind/rustfs.yaml)
+      COMMON_HELM_ARGS: >-
+        --set image.tag=dev --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m
+        --set resources.requests.memory=512Mi --set replicatedPostgresql.resources.requests.cpu=100m
+        --set replicatedPostgresql.resources.requests.memory=256Mi --set replicatedPostgresql.objectStore.enabled=true
+        --set replicatedPostgresql.objectStore.destinationPath=s3://ibn-sina-backups/
+        --set replicatedPostgresql.objectStore.endpointURL=http://rustfs.object-store.svc.cluster.local:9000
+        --set replicatedPostgresql.objectStore.s3Secret=ibn-sina-s3
     steps:
       - uses: actions/checkout@v4
       - uses: azure/setup-helm@v4
@@ -357,6 +367,9 @@ jobs:
           helm lint $chart --strict -f $chart/values-replicated-db.yaml
           helm lint $chart --strict -f $chart/values-production.yaml -f $chart/values-replicated-db.yaml \
             --set replicatedPostgresql.existingSecret=ibn-sina-pg-app
+          helm lint $chart --strict -f $chart/values-replicated-db.yaml \
+            --set replicatedPostgresql.objectStore.enabled=true --set replicatedPostgresql.objectStore.destinationPath=s3://b/ \
+            --set replicatedPostgresql.restore.enabled=true --set replicatedPostgresql.restore.serverName=old
           if helm template ibn-sina $chart --set replicatedPostgresql.enabled=true >/dev/null 2>&1; then
             echo "the chart allowed both databases at once"; exit 1
           fi
@@ -375,14 +388,28 @@ jobs:
             [ "$i" = 3 ] && exit 1; sleep 10
           done
           kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=300s
+      - name: Install cert-manager, the Barman Cloud backup plugin and a test S3 bucket (RustFS)
+        run: |
+          for url in https://github.com/cert-manager/cert-manager/releases/download/v1.22.0/cert-manager.yaml; do
+            for i in 1 2 3; do kubectl apply -f "$url" && break; [ "$i" = 3 ] && exit 1; sleep 10; done
+          done
+          kubectl -n cert-manager rollout status deployment/cert-manager-webhook --timeout=300s
+          for i in 1 2 3 4 5; do
+            kubectl apply -f \
+              https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml && break
+            [ "$i" = 5 ] && exit 1; sleep 15   # cert-manager's webhook can take a moment to answer
+          done
+          kubectl -n cnpg-system rollout status deployment/barman-cloud --timeout=300s
+          kubectl apply -f deploy/kind/rustfs.yaml
+          kubectl -n object-store rollout status deployment/rustfs --timeout=300s
       - name: Install the chart with the replicated database and check it end to end
         run: |
           kind load docker-image ibn-sina-api:dev --name ibn-sina
           scripts/k8s-dev-secrets.sh
+          kubectl -n ibn-sina create secret generic ibn-sina-s3 --from-literal=ACCESS_KEY_ID=ci-backup-key \
+            --from-literal=ACCESS_SECRET_KEY=ci-backup-secret-not-for-production
           helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina -f deploy/helm/ibn-sina/values-replicated-db.yaml \
-            --set image.tag=dev --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
-            --set resources.requests.memory=512Mi --set replicatedPostgresql.resources.requests.cpu=100m \
-            --set replicatedPostgresql.resources.requests.memory=256Mi --set backup.enabled=true
+            $COMMON_HELM_ARGS --set backup.enabled=true
           scripts/k8s_smoke.sh
       - name: Back up the replicated database, restore it as the app user into a fresh database and check it
         run: scripts/k8s_restore_drill.sh
@@ -390,6 +417,10 @@ jobs:
         run: scripts/k8s_db_failover_drill.sh
       - name: Switch off the database primary's machine while analysts keep asking, and check it fails over and rejoins
         run: scripts/k8s_db_machine_loss_drill.sh
+      - name: Rebuild the database in a new namespace from its object storage backups alone, and check nothing is missing
+        env:
+          DR_HELM_ARGS: ${{ env.COMMON_HELM_ARGS }}
+        run: scripts/k8s_db_object_store_drill.sh
       - if: failure()
         run: |
           kubectl -n ibn-sina get all,pvc,events -o wide || true
@@ -398,6 +429,12 @@ jobs:
           kubectl -n ibn-sina logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
           kubectl -n ibn-sina logs -l cnpg.io/cluster=ibn-sina-pg --tail 100 --prefix || true
           kubectl -n cnpg-system logs deployment/cnpg-controller-manager --tail 200 || true
+          kubectl -n cnpg-system logs deployment/barman-cloud --tail 100 || true
+          kubectl -n ibn-sina get backups.postgresql.cnpg.io,scheduledbackups.postgresql.cnpg.io -o wide || true
+          kubectl -n ibn-sina-dr get all,pvc,events -o wide || true
+          kubectl -n ibn-sina-dr get clusters.postgresql.cnpg.io -o yaml || true
+          kubectl -n ibn-sina-dr logs -l cnpg.io/cluster=ibn-sina-pg --all-containers --tail 100 --prefix || true
+          kubectl -n object-store logs deployment/rustfs --tail 50 || true
 
   kubernetes-cni:
     # The chart's egress policy under the network plugins many clusters use, Calico and Cilium, as well as under
