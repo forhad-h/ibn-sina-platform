@@ -1,4 +1,4 @@
-# A kind cluster without its own network plugin, for Calico (CI's kubernetes-calico job checks the chart's egress
+# A kind cluster without its own network plugin, for Calico (CI's kubernetes-cni job checks the chart's egress
 # policy under Calico's NetworkPolicy enforcement as well as kind's).
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
