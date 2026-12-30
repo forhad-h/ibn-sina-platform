@@ -53,6 +53,9 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: ibn-sina-api
+      tolerations:  # replace replicas on a machine that stopped answering after 60 s, not the default 300 s
+        - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 60}
+        - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 60}
       terminationGracePeriodSeconds: 60
       containers:
         - name: api

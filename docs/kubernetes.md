@@ -113,6 +113,14 @@ themselves and leaves out machines the API can't run on; across zones (`topology
 preference, because with a rule machines without a zone label couldn't take replicas at all. Where every machine
 has a zone, set `zoneSpread.whenUnsatisfiable=DoNotSchedule` (Helm) to make it a rule too.
 
+At the end of the job `scripts/k8s_zone_outage_drill.sh` switches off a whole zone (stops the kind machines in
+the zone that runs an API replica but not the database) while ten analysts keep asking from the database's
+machine. At least 90% of their requests must succeed across the outage, the lost replicas must be replaced and
+ready in the surviving zone (API replicas wait `nodeFailure.tolerationSeconds`, 60 by default, on a machine that
+stopped answering, instead of Kubernetes' five minutes), every request must succeed once it has recovered, and the
+zone is switched back on. The database is a single replica, so losing its zone takes the API down until it
+returns; production should use a managed or replicated Postgres.
+
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
 Service (120 analysts for four minutes, one-second pauses), and checks that the HPA asked for more than its
@@ -128,7 +136,7 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
 CI), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
-nodes, or a real zone going down), the egress policy has been checked with kind's network plugin, Calico and
+nodes, or a cloud zone failing, which can differ from switched-off machines), the egress policy has been checked with kind's network plugin, Calico and
 Cilium (CI's `kubernetes-cni` job) but not a cloud provider's own plugin, and the GPU components have never started
 (no GPUs). The chart is not
 published to a chart repository; install it from the repository.

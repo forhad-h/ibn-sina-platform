@@ -80,6 +80,11 @@ zoneSpread:
   enabled: true
   whenUnsatisfiable: ScheduleAnyway   # DoNotSchedule only where every machine has a topology.kubernetes.io/zone label
 
+# How long API replicas wait on a machine that stopped answering before they are replaced elsewhere (Kubernetes'
+# default is 300 seconds). The database waits the default: moving it needs its volume.
+nodeFailure:
+  tolerationSeconds: 60
+
 nodeSelector: {}
 tolerations: []
 affinity: {}
