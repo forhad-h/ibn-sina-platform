@@ -1,0 +1,20 @@
+{
+  "name": "ibn-sina-citation-check-failures",
+  "description": "The research assistant's citation check failed 3 or more times in 15 minutes (an answer cited sources it had not read, or none): the model or its tools may be misbehaving. Honest 'not in the documents' answers don't count.",
+  "stream_type": "traces",
+  "stream_name": "default",
+  "is_real_time": false,
+  "enabled": true,
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT count(*) AS failed FROM \"default\" WHERE service_name = 'ibn-sina-api' AND operation_name = 'agent.run' AND CAST(ibn_sina_answer_verified AS VARCHAR) = 'false' HAVING count(*) >= 3"
+  },
+  "trigger_condition": {
+    "period": 15,
+    "operator": ">=",
+    "threshold": 1,
+    "frequency": 5,
+    "frequency_type": "minutes",
+    "silence": 30
+  }
+}

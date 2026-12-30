@@ -445,6 +445,8 @@ jobs:
           node-version: "22"
       - name: Import the saved dashboard and run every panel's query on that data
         run: scripts/import_dashboards.sh --verify
+      - name: Import Ibn Sina's alert rules with bayt-al-hikma's importer, run their queries and deliver each once
+        run: scripts/import_alerts.sh --fire
       - if: failure()
         run: docker compose -f docker-compose.yml -f deploy/compose.observability.yml logs --tail 100
 
