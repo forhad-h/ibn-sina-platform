@@ -180,7 +180,10 @@ Last, `scripts/k8s_db_object_store_drill.sh` checks the object storage backups a
 (`deploy/kind/rustfs.yaml`): logs must be archiving, a base backup must finish, and a marker row written after it
 must reach the archive. Then a second install in a new namespace rebuilds its database from the bucket alone. It must
 have the same documents, chunks, briefings, briefing files and audit records, the marker row (replayed from the
-logs, not the base backup), an audit chain that verifies through its API, and it must archive its own logs.
+logs, not the base backup), an audit chain that verifies through its API, and it must archive its own logs. The
+drill then makes a "bad change" (deletes the marker row and writes another) and rebuilds a third install with
+`restore.targetTime` set to a moment before it: that one must have the marker row and not the bad change, while the
+rebuild to the latest point has the bad change.
 
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
@@ -198,7 +201,7 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
 CI), the replicated database has lost its primary pod and its primary's machine on kind (not a cloud zone), its
 object storage backups have been checked against RustFS (not AWS S3, Google Cloud Storage or Azure, or with a cloud
-role instead of keys), a rebuild to a chosen point in time (`restore.targetTime`) hasn't been run, scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
+role instead of keys), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
 nodes, or a cloud zone failing, which can differ from switched-off machines), the egress policy has been checked with kind's network plugin, Calico and
 Cilium (CI's `kubernetes-cni` job) but not a cloud provider's own plugin, and the GPU components have never started
 (no GPUs). The chart is not
