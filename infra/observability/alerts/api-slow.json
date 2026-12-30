@@ -1,0 +1,20 @@
+{
+  "name": "ibn-sina-api-slow",
+  "description": "Ibn Sina's API p95 latency over 10 minutes is above 5 seconds (with at least 20 requests).",
+  "stream_type": "traces",
+  "stream_name": "default",
+  "is_real_time": false,
+  "enabled": true,
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT approx_percentile_cont(duration, 0.95) / 1000 AS p95_ms, count(*) AS requests FROM \"default\" WHERE service_name = 'ibn-sina-api' AND span_kind = '2' AND operation_name NOT LIKE '%stream%' HAVING count(*) >= 20 AND approx_percentile_cont(duration, 0.95) / 1000 > 5000"
+  },
+  "trigger_condition": {
+    "period": 10,
+    "operator": ">=",
+    "threshold": 1,
+    "frequency": 5,
+    "frequency_type": "minutes",
+    "silence": 30
+  }
+}

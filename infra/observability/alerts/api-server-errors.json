@@ -1,0 +1,20 @@
+{
+  "name": "ibn-sina-api-server-errors",
+  "description": "Ibn Sina's API answered 5 or more requests with a server error (5xx) in 5 minutes.",
+  "stream_type": "traces",
+  "stream_name": "default",
+  "is_real_time": false,
+  "enabled": true,
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT count(*) AS errors FROM \"default\" WHERE service_name = 'ibn-sina-api' AND span_kind = '2' AND CAST(http_response_status_code AS INT) >= 500 HAVING count(*) >= 5"
+  },
+  "trigger_condition": {
+    "period": 5,
+    "operator": ">=",
+    "threshold": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "silence": 30
+  }
+}

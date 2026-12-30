@@ -1,0 +1,20 @@
+{
+  "name": "ibn-sina-error-logs",
+  "description": "Ibn Sina's API wrote an error log line in the last 5 minutes (one row per message template).",
+  "stream_type": "logs",
+  "stream_name": "default",
+  "is_real_time": false,
+  "enabled": true,
+  "query_condition": {
+    "type": "sql",
+    "sql": "SELECT body, count(*) AS times FROM \"default\" WHERE service_name = 'ibn-sina-api' AND severity IN ('ERROR', 'CRITICAL') GROUP BY body"
+  },
+  "trigger_condition": {
+    "period": 5,
+    "operator": ">=",
+    "threshold": 1,
+    "frequency": 1,
+    "frequency_type": "minutes",
+    "silence": 30
+  }
+}

@@ -123,6 +123,28 @@ panel's query and fails if one errors or, for the panels that traffic always fil
 `telemetry` imports and verifies it after the smoke test, against the data the smoke test just sent. To change the
 dashboard, edit it in OpenObserve, export it as JSON and replace the file.
 
+## Alerts
+
+`infra/observability/alerts/` holds Ibn Sina's alert rules, one OpenObserve alert per file:
+
+| Alert | Fires when |
+|---|---|
+| `ibn-sina-api-server-errors` | 5 or more requests answered with a server error (5xx) in 5 minutes |
+| `ibn-sina-api-slow` | p95 request time above 5 seconds over 10 minutes, with at least 20 requests (streamed answers left out) |
+| `ibn-sina-citation-check-failures` | the research assistant's citation check failed 3 or more times in 15 minutes (honest "not in the documents" answers don't count) |
+| `ibn-sina-sign-in-refusals` | 50 or more requests refused for sign-in or access (401, 403) in 5 minutes: broken sign-in or probing |
+| `ibn-sina-error-logs` | any error log line in 5 minutes, one notification row per message template |
+
+Each is silenced for 30 minutes after it fires. `scripts/import_alerts.sh` imports them with bayt-al-hikma's
+importer (`infra/observability/alerts.mjs`, from Ibn Majid), replacing any alert with the same name, all notifying
+one webhook (`OBS_ALERT_DESTINATION`, default `ibn-sina-alerts`). Set `OBS_ALERT_WEBHOOK_URL` to your paging or
+chat webhook; by default notifications go to a development receiver on the host
+(`scripts/import_alerts.sh listen` prints them). OpenObserve refuses webhooks to private addresses unless their host
+is allowed (`OBS_ALERT_HOSTS` in the shared compose file). The CI job `telemetry` imports them after the smoke test,
+runs each alert's query (`--verify`) and sends each once through OpenObserve to the receiver (`--fire`), so a bad
+rule or a broken path from OpenObserve to the webhook fails the build. An alert renamed or removed here stays in
+OpenObserve until it is deleted there.
+
 ## What is tested
 
 The settings against the shared contract's cases, the spans and metrics for chat, the assistant, briefings and
