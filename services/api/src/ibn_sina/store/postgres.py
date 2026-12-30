@@ -66,6 +66,9 @@ class PgStore:
         self._pool = ConnectionPool(
             dsn, min_size=min_size, max_size=max_size, open=True,
             kwargs={"row_factory": dict_row}, configure=register_vector,
+            # Test each connection as it is handed out: after a database failover (a replicated Postgres promoting
+            # a standby) the pool's old connections are dead, and without this the first request on each one fails.
+            check=ConnectionPool.check_connection,
         )
 
     @property

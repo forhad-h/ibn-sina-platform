@@ -89,6 +89,28 @@ non-secret setting, `secrets.existingSecret` for your own Secret, `postgresql.en
 Deployment carries a checksum of its ConfigMap); model weight volumes are kept on uninstall. Name the release
 `ibn-sina` to get the object names used throughout this guide (`ibn-sina-api`, `ibn-sina-db`).
 
+### A replicated database
+
+Where a managed Postgres isn't an option, the chart can run a replicated one instead of the single `ibn-sina-db`:
+one primary and two standbys on different machines, synchronous replication (a commit waits for a standby, so
+losing the primary loses no committed write) and automatic failover, run by the
+[CloudNativePG](https://cloudnative-pg.io) operator. Install the operator once per cluster, then add
+`values-replicated-db.yaml`:
+
+```sh
+kubectl apply --server-side -f \
+  https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.3.yaml
+helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina -f deploy/helm/ibn-sina/values-replicated-db.yaml \
+  --set image.tag=dev --set secrets.signingPassword=ibn-sina-dev
+```
+
+The API connects through the operator's read-write Service, `ibn-sina-pg-rw`, which always points at the primary,
+and checks each pooled connection before using it, so after a failover the old connections are replaced instead
+of failing requests. With production values, create a `kubernetes.io/basic-auth` Secret for the app user, pass it
+as `replicatedPostgresql.existingSecret`, and point `IBN_SINA_DATABASE_URL` in `ibn-sina-secrets` at
+`ibn-sina-pg-rw`. `replicatedPostgresql.antiAffinity: required` refuses to put two instances on one machine
+(needs as many machines as instances). The nightly backup job works unchanged, since it uses the same address.
+
 ## Tested
 
 CI (`kubernetes` job): the chart passes `helm lint --strict` and its rendered output passes kubeconform with
@@ -118,8 +140,14 @@ the zone that runs an API replica but not the database) while ten analysts keep 
 machine. At least 90% of their requests must succeed across the outage, the lost replicas must be replaced and
 ready in the surviving zone (API replicas wait `nodeFailure.tolerationSeconds`, 60 by default, on a machine that
 stopped answering, instead of Kubernetes' five minutes), every request must succeed once it has recovered, and the
-zone is switched back on. The database is a single replica, so losing its zone takes the API down until it
-returns; production should use a managed or replicated Postgres.
+zone is switched back on. The database is a single replica in this job, so losing its zone takes the API down
+until it returns; production should use a managed or replicated Postgres.
+
+CI's `kubernetes-db` job installs the chart with the replicated database on a kind cluster with three workers,
+runs the same end-to-end check, then `scripts/k8s_db_failover_drill.sh`: it checks three instances on three
+machines, a synchronous standby and pgvector, writes a marker row, and crashes the primary while ten analysts keep
+asking. A standby must be promoted within two minutes, the marker row must be on it, at least 90% of requests must
+succeed across the failover and every request afterwards, and the old primary must rejoin as a standby.
 
 Last, `scripts/k8s_autoscale_drill.sh` checks the autoscaler on the Helm install: it adds metrics-server to kind,
 waits until the HPA reads the API's CPU, runs Ibn Sina's own load test from a pod inside the cluster against the
@@ -135,7 +163,8 @@ on, and then the internet is blocked while DNS, the database and the Service (a 
 ## Not tested yet
 
 The production overlays have not run on a real cluster (no ingress controller, Keycloak or managed Postgres in
-CI), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
+CI), the replicated database has only lost its primary pod on kind (not a whole machine or zone, and not with the
+operator's backups to object storage, which need a storage account), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
 nodes, or a cloud zone failing, which can differ from switched-off machines), the egress policy has been checked with kind's network plugin, Calico and
 Cilium (CI's `kubernetes-cni` job) but not a cloud provider's own plugin, and the GPU components have never started
 (no GPUs). The chart is not

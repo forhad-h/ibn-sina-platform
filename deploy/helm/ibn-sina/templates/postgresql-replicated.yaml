@@ -1,0 +1,62 @@
+{{- with .Values.replicatedPostgresql }}
+{{- if .enabled }}
+{{- if $.Values.postgresql.enabled }}
+{{- fail "replicatedPostgresql.enabled replaces the single in-cluster Postgres: set postgresql.enabled=false" }}
+{{- end }}
+{{- $name := printf "%s-pg" (include "ibn-sina.name" $) }}
+# A replicated Postgres run by the CloudNativePG operator (install it first: docs/kubernetes.md): one primary and
+# standbys on different machines, synchronous replication so a committed write survives losing the primary, and
+# automatic failover. The API connects through the operator's read-write Service, which always points at the primary.
+{{- if not .existingSecret }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-app
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+type: kubernetes.io/basic-auth
+stringData:
+  username: {{ $.Values.postgresql.user | quote }}
+  password: {{ required "replicatedPostgresql needs postgresql.password" $.Values.postgresql.password | quote }}
+---
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "ibn-sina.labels" $ | nindent 4 }}
+spec:
+  instances: {{ .instances }}
+  imageName: {{ .imageName }}
+  {{- if gt (int .instances) 1 }}
+  postgresql:
+    # a commit waits for one standby, so failing over loses no committed write
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+  {{- end }}
+  bootstrap:
+    initdb:
+      database: {{ $.Values.postgresql.database }}
+      owner: {{ $.Values.postgresql.user }}
+      secret:
+        name: {{ .existingSecret | default (printf "%s-app" $name) }}
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector
+  storage:
+    size: {{ .storage }}
+    {{- with .storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: {{ .antiAffinity }}
+  {{- with .resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

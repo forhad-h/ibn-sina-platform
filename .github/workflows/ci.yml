@@ -340,6 +340,61 @@ jobs:
           kubectl -n ibn-sina-helm get networkpolicy -o yaml || true
           kubectl top pods -A || true
 
+  kubernetes-db:
+    # The Helm chart with replicatedPostgresql (CloudNativePG: one primary, two standbys, synchronous replication) on
+    # a kind cluster with three workers. Installs, checks end to end, then crashes the primary while analysts keep
+    # asking (scripts/k8s_db_failover_drill.sh).
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: Lint the chart with the replicated database values
+        run: |
+          chart=deploy/helm/ibn-sina
+          helm lint $chart --strict -f $chart/values-replicated-db.yaml
+          helm lint $chart --strict -f $chart/values-production.yaml -f $chart/values-replicated-db.yaml \
+            --set replicatedPostgresql.existingSecret=ibn-sina-pg-app
+          if helm template ibn-sina $chart --set replicatedPostgresql.enabled=true >/dev/null 2>&1; then
+            echo "the chart allowed both databases at once"; exit 1
+          fi
+      - name: Build the API image
+        run: docker build -f services/api/Dockerfile -t ibn-sina-api:dev .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: ibn-sina
+          config: deploy/kind/multi-node.yaml
+      - name: Install the CloudNativePG operator
+        run: |
+          for i in 1 2 3; do
+            kubectl apply --server-side -f \
+              https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.3.yaml \
+              && break
+            [ "$i" = 3 ] && exit 1; sleep 10
+          done
+          kubectl -n cnpg-system rollout status deployment/cnpg-controller-manager --timeout=300s
+      - name: Install the chart with the replicated database and check it end to end
+        run: |
+          kind load docker-image ibn-sina-api:dev --name ibn-sina
+          scripts/k8s-dev-secrets.sh
+          helm install ibn-sina deploy/helm/ibn-sina -n ibn-sina -f deploy/helm/ibn-sina/values-replicated-db.yaml \
+            --set image.tag=dev --set secrets.signingPassword=ibn-sina-dev --set resources.requests.cpu=200m \
+            --set resources.requests.memory=512Mi --set replicatedPostgresql.resources.requests.cpu=100m \
+            --set replicatedPostgresql.resources.requests.memory=256Mi
+          scripts/k8s_smoke.sh
+      - name: Crash the database primary while analysts keep asking, and check a standby takes over with no lost write
+        run: scripts/k8s_db_failover_drill.sh
+      - if: failure()
+        run: |
+          kubectl -n ibn-sina get all,pvc,events -o wide || true
+          kubectl -n ibn-sina get clusters.postgresql.cnpg.io -o yaml || true
+          kubectl -n ibn-sina describe pods || true
+          kubectl -n ibn-sina logs -l app.kubernetes.io/name=ibn-sina-api --tail 200 --prefix || true
+          kubectl -n ibn-sina logs -l cnpg.io/cluster=ibn-sina-pg --tail 100 --prefix || true
+          kubectl -n cnpg-system logs deployment/cnpg-controller-manager --tail 200 || true
+
   kubernetes-cni:
     # The chart's egress policy under the network plugins many clusters use, Calico and Cilium, as well as under
     # kind's own (kubernetes job): the API reaches the internet, then with networkPolicy.egress.enabled it can't,

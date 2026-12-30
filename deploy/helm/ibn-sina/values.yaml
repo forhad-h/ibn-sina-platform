@@ -103,6 +103,23 @@ postgresql:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {memory: 2Gi}
 
+# A replicated Postgres instead of the single one above, for live installs that can't use a managed database: one
+# primary and standbys on different machines, synchronous replication and automatic failover, run by the
+# CloudNativePG operator (install it first; docs/kubernetes.md). Set postgresql.enabled=false; the user, password
+# and database names still come from postgresql.*. The API and the backup job connect through its read-write Service.
+replicatedPostgresql:
+  enabled: false
+  existingSecret: ""                 # a kubernetes.io/basic-auth Secret (username, password) for the app user;
+                                     # empty: made from postgresql.user and postgresql.password
+  instances: 3                       # one primary, two standbys
+  imageName: ghcr.io/cloudnative-pg/postgresql:16-standard-bookworm   # CloudNativePG's standard image includes pgvector
+  storage: 10Gi
+  storageClass: ""
+  antiAffinity: preferred            # required: never two instances on one machine (needs as many machines)
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+
 # Nightly pg_dump of the database (documents, conversations, briefings, the audit chain) to a volume, keeping the
 # last `keepDays` days. Works with the in-cluster Postgres or your own (it uses IBN_SINA_DATABASE_URL). Restoring is
 # in docs/backup.md. Copy the dumps off the cluster too: a volume in the same cluster is not a disaster backup.
