@@ -608,6 +608,18 @@ def cmd_check_config(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def cmd_verify_briefing(args: argparse.Namespace) -> int:
+    """Check a briefing PDF against this deployment's signing certificate, so an operator can tell it is ours."""
+    from ibn_sina.briefing.signing import BriefingSigner
+
+    settings = Settings()
+    signer = BriefingSigner(settings.briefing_signing_key or None, settings.briefing_signing_password,
+                            settings.data_dir, trust_roots=settings.briefing_trust_roots or None)
+    result = signer.verify(Path(args.pdf).read_bytes())
+    print(json.dumps(result.to_dict(), indent=2))
+    return 0 if result.authentic else 1
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     services = build_services(Settings())
     try:
@@ -867,6 +879,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--after", type=int, default=0)
     p.add_argument("--limit", type=int, default=50)
     p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser("verify-briefing", help="check a signed briefing PDF against this deployment's certificate")
+    p.add_argument("pdf")
+    p.set_defaults(func=cmd_verify_briefing)
 
     p = sub.add_parser("token", help="make an API token entry for IBN_SINA_API_TOKENS (only the hash is kept)")
     p.add_argument("--user", required=True)

@@ -67,6 +67,11 @@ def test_a_production_configuration_passes(tmp_path):
     assert levels(soon, {})["IBN_SINA_BRIEFING_SIGNING_KEY"] == "warning"
     assert levels(good.model_copy(update={"briefing_trust_roots": str(tmp_path / "none.pem")}),
                   {})["IBN_SINA_BRIEFING_TRUST_ROOTS"] == "error"
+    assert levels(good, {})["IBN_SINA_BRIEFING_TIMESTAMP_URL"] == "warning"  # no trusted time on signatures
+    stamped = good.model_copy(update={"briefing_timestamp_url": "https://tsa.example.org/tsr"})
+    assert "IBN_SINA_BRIEFING_TIMESTAMP_URL" not in levels(stamped, {})
+    assert levels(good.model_copy(update={"briefing_timestamp_url": "tsa.example.org"}),
+                  {})["IBN_SINA_BRIEFING_TIMESTAMP_URL"] == "error"
     assert levels(good.model_copy(update={"llm_provider": "anthropic"}), {})["IBN_SINA_PII_REDACTION"] == "warning"
 
 

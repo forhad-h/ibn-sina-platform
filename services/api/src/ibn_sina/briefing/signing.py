@@ -10,6 +10,11 @@ A briefing counts as this deployment's (``trusted``) when its signer is the conf
 to a CA certificate in the configured bundle and names the same organisation (so a briefing signed before the
 certificate was renewed still verifies, and another customer of the same CA does not), or chains to a root in
 ``IBN_SINA_BRIEFING_TRUST_ROOTS`` (a PEM file the operator adds, for example the previous CA after a change).
+
+With ``IBN_SINA_BRIEFING_TIMESTAMP_URL`` set to a time-stamping authority (RFC 3161), each signature also carries
+a trusted time. Verification then checks the signing certificate as it stood at that time, so briefings signed
+before the certificate expired keep verifying afterwards. Without one, a signature is checked against the
+certificate's dates as of the check, and reads as untrusted once the certificate expires.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +40,7 @@ class SignatureInfo:
     signed_at: str | None
     certified: bool
     self_signed: bool
+    timestamped_at: str | None = None  # the time-stamping authority's time, when one is configured
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -49,6 +56,7 @@ class VerifyResult:
     modified: bool = False
     signer: str | None = None
     signed_at: str | None = None
+    timestamped_at: str | None = None  # a trusted time from a time-stamping authority, if the signature carries one
     detail: str = ""
 
     @property
@@ -62,11 +70,14 @@ class VerifyResult:
 
 class BriefingSigner:
     def __init__(self, key_path: str | Path | None, password: str | None, data_dir: str | Path,
-                 trust_roots: str | Path | None = None) -> None:
+                 trust_roots: str | Path | None = None, timestamp_url: str | None = None,
+                 timestamper: Any | None = None) -> None:
         self.key_path = Path(key_path) if key_path else Path(data_dir) / "signing" / "dev-signer.p12"
         self.password = password.encode() if password else None
         self.self_signed = not key_path
         self.trust_roots_path = Path(trust_roots) if trust_roots else None
+        self.timestamp_url = timestamp_url or None
+        self._timestamper = timestamper
         self._signer = None
         self._lock = Lock()
 
@@ -98,6 +109,10 @@ class BriefingSigner:
                 out.append(cert)
         return out
 
+    def _timestamp_roots(self) -> list:
+        """Roots for the time-stamping authority's own certificate: the operator's extra roots."""
+        return self._extra_roots()
+
     def _extra_roots(self) -> list:
         if not self.trust_roots_path:
             return []
@@ -108,6 +123,14 @@ class BriefingSigner:
         if not pem.detect(data):
             return [asn1_x509.Certificate.load(data)]
         return [asn1_x509.Certificate.load(der) for _, _, der in pem.unarmor(data, multiple=True)]
+
+    def timestamper(self):
+        """The time-stamping authority client, when one is configured (or one handed in, for tests)."""
+        if self._timestamper is None and self.timestamp_url:
+            from pyhanko.sign.timestamps import HTTPTimeStamper
+
+            self._timestamper = HTTPTimeStamper(self.timestamp_url)
+        return self._timestamper
 
     def check_validity(self, when: datetime | None = None) -> None:
         """Refuse a signing certificate that is expired or not yet valid: such a signature would never verify."""
@@ -131,11 +154,26 @@ class BriefingSigner:
             field_name=FIELD_NAME, certify=True, docmdp_permissions=MDPPerm.NO_CHANGES,
             reason=reason, location=location, name="Ibn Sina",
         )
-        writer = IncrementalPdfFileWriter(BytesIO(pdf))
-        out = signers.sign_pdf(writer, meta, signer=signer)
-        return out.getvalue(), SignatureInfo(
+        from pyhanko.sign.timestamps import TimestampRequestError
+
+        stamper = self.timestamper()
+        try:
+            out = signers.sign_pdf(IncrementalPdfFileWriter(BytesIO(pdf)), meta, signer=signer, timestamper=stamper)
+        except TimestampRequestError as exc:
+            # a briefing still goes out when the authority is down; it just carries no trusted time
+            log.warning("the time-stamping authority could not be reached (%s); signing without a trusted time", exc)
+            stamper = None
+            out = signers.sign_pdf(IncrementalPdfFileWriter(BytesIO(pdf)), meta, signer=signer)
+        pdf_out = out.getvalue()
+        stamped = None
+        if stamper is not None:
+            stamped = self.verify(pdf_out).timestamped_at
+            if not stamped:
+                log.warning("the time-stamping authority's time on %s did not check out", FIELD_NAME)
+        return pdf_out, SignatureInfo(
             field=FIELD_NAME, signer=signer.signing_cert.subject.human_friendly,
             signed_at=datetime.now(UTC).isoformat(), certified=True, self_signed=self.self_signed,
+            timestamped_at=stamped,
         )
 
     def verify(self, pdf: bytes) -> VerifyResult:
@@ -153,14 +191,18 @@ class BriefingSigner:
         sig = next((s for s in sigs if s.field_name == FIELD_NAME), sigs[0])
         ours = self._load().signing_cert
 
-        def check(roots: list):
-            context = ValidationContext(trust_roots=roots, allow_fetching=False, revocation_mode="soft-fail")
-            return validate_pdf_signature(sig, context)
+        def check(roots: list, moment: datetime | None = None):
+            context = ValidationContext(trust_roots=roots, allow_fetching=False, revocation_mode="soft-fail",
+                                        moment=moment)
+            ts_context = ValidationContext(trust_roots=[*roots, *self._timestamp_roots()], allow_fetching=False,
+                                           revocation_mode="soft-fail")
+            return validate_pdf_signature(sig, context, ts_validation_context=ts_context)
 
         try:
             # this deployment's certificate itself, or a root the operator added
             status = check([ours, *self._extra_roots()])
             trusted = bool(status.trusted)
+            stamped = _timestamp_of(status)
             cas = self._organisation_cas()
             if not trusted and cas and status.intact and status.valid:
                 # signed under the same organisation's CA (e.g. before the certificate was renewed)
@@ -168,6 +210,13 @@ class BriefingSigner:
                 org = _organisation(ours)
                 if chained.trusted and org is not None and _organisation(chained.signing_cert) == org:
                     status, trusted = chained, True
+                    stamped = _timestamp_of(status) or stamped
+            if not trusted and stamped and status.intact and status.valid:
+                # a trusted time says when it was signed, so check the certificate as it stood then: a briefing
+                # signed before the certificate expired still verifies afterwards
+                at_signing = check([ours, *self._extra_roots(), *cas], moment=stamped)
+                if at_signing.trusted:
+                    status, trusted = at_signing, True
         except Exception as exc:  # noqa: BLE001
             return VerifyResult(signed=True, detail=f"signature could not be validated: {exc}")
         coverage = getattr(status.coverage, "name", str(status.coverage))
@@ -178,8 +227,19 @@ class BriefingSigner:
             covers_whole_file=coverage == "ENTIRE_FILE", modified=modified,
             signer=status.signing_cert.subject.human_friendly if status.signing_cert else None,
             signed_at=when.isoformat() if when else None,
+            timestamped_at=stamped.isoformat() if stamped else None,
             detail=status.summary() if hasattr(status, "summary") else "",
         )
+
+
+def _timestamp_of(status) -> datetime | None:
+    """The time a trusted time-stamping authority put on the signature, if it carries one that checks out."""
+    ts = getattr(status, "timestamp_validity", None)
+    if ts is None or not getattr(ts, "valid", False) or not getattr(ts, "intact", False):
+        return None
+    if not getattr(ts, "trusted", False):
+        return None
+    return getattr(ts, "timestamp", None)
 
 
 def _organisation(cert) -> str | None:

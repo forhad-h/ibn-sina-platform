@@ -138,3 +138,94 @@ def test_a_certificate_without_an_organisation_is_not_matched_by_name(tmp_path):
     pdf, _ = BriefingSigner(org.signer_p12(tmp_path / "a.p12", "Signer A"), PASSWORD, tmp_path).sign(_pdf())
     other = BriefingSigner(org.signer_p12(tmp_path / "b.p12", "Signer B"), PASSWORD, tmp_path)
     assert not other.verify(pdf).authentic
+
+
+def _tsa(org: Org, tmp_path, *, days: int = 3650, fixed_dt=None):
+    """A time-stamping authority under the same organisation, as pyHanko's own test client uses."""
+    from asn1crypto import keys as asn1_keys
+    from asn1crypto import x509 as asn1_x509
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import ExtendedKeyUsageOID
+    from pyhanko.sign.timestamps import DummyTimeStamper
+    from pyhanko_certvalidator.registry import SimpleCertificateStore
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)  # pyHanko's dummy TSA is RSA-only
+    now = datetime.now(UTC)
+    cert = (x509.CertificateBuilder().subject_name(_name("Time stamping authority", org.org))
+            .issuer_name(org.root.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(days=1)).not_valid_after(now + timedelta(days=days))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=True, key_encipherment=False,
+                                         data_encipherment=False, key_agreement=False, key_cert_sign=False,
+                                         crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.TIME_STAMPING]), critical=True)
+            .sign(org.root_key, hashes.SHA256()))
+    store = SimpleCertificateStore()
+    store.register(asn1_x509.Certificate.load(org.root.public_bytes(serialization.Encoding.DER)))
+    roots = tmp_path / "tsa-roots.pem"
+    roots.write_bytes(org.root.public_bytes(serialization.Encoding.PEM))
+    stamper = DummyTimeStamper(
+        tsa_cert=asn1_x509.Certificate.load(cert.public_bytes(serialization.Encoding.DER)),
+        tsa_key=asn1_keys.PrivateKeyInfo.load(key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())),
+        certs_to_embed=store, fixed_dt=fixed_dt)
+    return stamper, roots
+
+
+def test_a_timestamped_signature_carries_a_trusted_time(org, tmp_path):
+    stamper, roots = _tsa(org, tmp_path)
+    signer = BriefingSigner(org.signer_p12(tmp_path / "s.p12", "Briefing signer"), PASSWORD, tmp_path,
+                            trust_roots=roots, timestamper=stamper)
+    pdf, info = signer.sign(_pdf())
+    assert info.timestamped_at, "the signature carries no trusted time"
+    result = signer.verify(pdf)
+    assert result.authentic and result.timestamped_at == info.timestamped_at, result.detail
+    assert not signer.verify(pdf.replace(b"/Title", b"/Titlx", 1)).authentic
+
+
+def test_a_timestamp_keeps_older_briefings_verifying_after_the_certificate_expires(org, tmp_path, monkeypatch):
+    """A briefing signed under a certificate that has since expired, checked by the renewed install."""
+    _, roots = _tsa(org, tmp_path)
+    stamped_at = datetime.now(UTC) - timedelta(days=30)
+    past, _ = _tsa(org, tmp_path, fixed_dt=stamped_at)
+    old_p12 = org.signer_p12(tmp_path / "old.p12", "Briefing signer 2026", days=-1, start_days_ago=400)
+
+    def sign_a_month_ago(timestamper):
+        signer = BriefingSigner(old_p12, PASSWORD, tmp_path, trust_roots=roots, timestamper=timestamper)
+        monkeypatch.setattr(signer, "check_validity", lambda *a, **k: None)  # it was valid when it signed
+        return signer.sign(_pdf())
+
+    stamped, info = sign_a_month_ago(past)
+    assert info.timestamped_at and info.timestamped_at[:4] == str(stamped_at.year)
+    plain, plain_info = sign_a_month_ago(None)
+    assert plain_info.timestamped_at is None
+
+    # the install as it stands after renewal: a new certificate from the same CA
+    now = BriefingSigner(org.signer_p12(tmp_path / "new.p12", "Briefing signer 2027"), PASSWORD, tmp_path,
+                         trust_roots=roots)
+    assert not now.verify(plain).authentic, "an expired certificate should not verify without a trusted time"
+    result = now.verify(stamped)
+    assert result.authentic, result.detail
+    assert result.timestamped_at == info.timestamped_at
+
+
+def test_verify_briefing_command_checks_a_pdf(org, tmp_path, monkeypatch, capsys):
+    """An operator can check a briefing from the command line."""
+    import json
+
+    from ibn_sina.cli import main
+
+    p12 = org.signer_p12(tmp_path / "s.p12", "Briefing signer")
+    monkeypatch.setenv("IBN_SINA_BRIEFING_SIGNING_KEY", str(p12))
+    monkeypatch.setenv("IBN_SINA_BRIEFING_SIGNING_PASSWORD", PASSWORD)
+    monkeypatch.setenv("IBN_SINA_DATA_DIR", str(tmp_path))
+    pdf, _ = BriefingSigner(p12, PASSWORD, tmp_path).sign(_pdf())
+    signed = tmp_path / "briefing.pdf"
+    signed.write_bytes(pdf)
+
+    assert main(["verify-briefing", str(signed)]) == 0
+    assert json.loads(capsys.readouterr().out)["authentic"] is True
+
+    signed.write_bytes(pdf.replace(b"/Title", b"/Titlx", 1))
+    assert main(["verify-briefing", str(signed)]) == 1
+    assert json.loads(capsys.readouterr().out)["authentic"] is False

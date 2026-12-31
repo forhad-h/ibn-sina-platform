@@ -51,6 +51,11 @@ def check(settings, env: dict | None = None) -> list[Finding]:
         _check_signing_key(settings, err, warn)
     if settings.briefing_trust_roots and not Path(settings.briefing_trust_roots).is_file():
         err("IBN_SINA_BRIEFING_TRUST_ROOTS", f"{settings.briefing_trust_roots} does not exist")
+    if settings.briefing_sign and not settings.briefing_timestamp_url:
+        warn("IBN_SINA_BRIEFING_TIMESTAMP_URL", "briefing signatures carry no trusted time, so they read as "
+             "untrusted once the signing certificate expires; set a time-stamping authority (RFC 3161)")
+    elif settings.briefing_timestamp_url and not settings.briefing_timestamp_url.startswith(("http://", "https://")):
+        err("IBN_SINA_BRIEFING_TIMESTAMP_URL", "must be the http(s) URL of an RFC 3161 time-stamping authority")
     if not settings.injection_guard:
         err("IBN_SINA_INJECTION_GUARD", "the prompt-injection screen of retrieved text is off")
     if settings.auth == "oidc":

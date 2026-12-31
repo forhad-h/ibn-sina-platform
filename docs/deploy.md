@@ -25,7 +25,9 @@ Set `IBN_SINA_ENVIRONMENT=production`. The API then refuses to start while any o
   so recipients can verify briefings came from you (the development key is self-signed). Export it with its CA
   chain (`openssl pkcs12 -export -inkey key.pem -in cert.pem -certfile chain.pem`): then a renewed certificate
   from the same CA keeps older briefings verifying. After moving to a different CA, add the old root to a PEM
-  file named by `IBN_SINA_BRIEFING_TRUST_ROOTS`. `check-config` warns 30 days before the certificate expires.
+  file named by `IBN_SINA_BRIEFING_TRUST_ROOTS`. `check-config` warns 30 days before the certificate expires. Set `IBN_SINA_BRIEFING_TIMESTAMP_URL` to an
+  RFC 3161 time-stamping authority (and add its root to the trust roots) so signatures carry a trusted time and
+  older briefings keep verifying after the certificate expires; `check-config` warns when none is set.
 * **Identity provider**: not `localhost`; https, so logins and tokens travel encrypted.
 * **Prompt-injection screen** left on.
 * Warnings (start anyway): static API tokens for people, Claude without PII redaction, no model configured, no
