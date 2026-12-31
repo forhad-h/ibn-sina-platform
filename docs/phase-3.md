@@ -147,4 +147,5 @@ because it called ships people.
   by default). GLiNER and spaCy run with their real models in CI's `ner-models` job.
 - The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel, and the
   graph: clicking a circle opens its dossier, clicking a relation line shows its evidence, and both work from the
-  keyboard with Enter or Space; e2e/test_browser.py).
+  keyboard with Enter or Space; e2e/test_browser.py). A pair with a typed relation is drawn once: its weaker
+  "mentioned with" line is left out, which WebKit showed was swallowing the typed line's clicks.

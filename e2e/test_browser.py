@@ -129,6 +129,9 @@ def test_graph_circles_open_dossiers_and_lines_show_evidence(page: Page):
     titles = _graph_titles(page, "#graph line.hit")
     typed = [i for i, t in enumerate(titles) if " mentioned with " not in t]
     assert typed, f"no typed relation around {name}: {titles}"
+    # a pair with a typed relation is drawn once, so no weaker line covers its clicks
+    pairs = [tuple(sorted(t.split(" (")[0].split())) for t in titles]
+    assert len(pairs) == len(set(pairs)), f"two lines for one pair: {titles}"
     page.locator("#graph line.hit").nth(typed[0]).click()
     expect(page.locator("#evidence-panel")).to_be_visible(timeout=SLOW)
     expect(page.locator("#evidence-list")).not_to_be_empty()

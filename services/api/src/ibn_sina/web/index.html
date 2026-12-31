@@ -871,7 +871,12 @@ function drawGraph(g) {
   const svg = $("#graph"), W = svg.clientWidth || 700, H = svg.clientHeight || 440, NS = "http://www.w3.org/2000/svg";
   const nodes = g.nodes.map((n, i) => ({ ...n, x: W / 2 + 160 * Math.cos(i * 2.4), y: H / 2 + 140 * Math.sin(i * 2.4), vx: 0, vy: 0 }));
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n]));
-  const edges = g.edges.filter((e) => byId[e.source] && byId[e.target]);
+  let edges = g.edges.filter((e) => byId[e.source] && byId[e.target]);
+  // One pair can have both a typed relation and "mentioned with". Drawing both puts two lines in the same place,
+  // and the weaker one covers the other's clicks, so keep only the typed one.
+  const pair = (e) => [e.source, e.target].sort().join("\u0000");
+  const typedPairs = new Set(edges.filter((e) => e.type !== "mentioned_with").map(pair));
+  edges = edges.filter((e) => e.type !== "mentioned_with" || !typedPairs.has(pair(e)));
   if (g.center && byId[g.center]) Object.assign(byId[g.center], { x: W / 2, y: H / 2, fixed: true });
   const k = Math.sqrt((W * H) / Math.max(nodes.length, 1)) * 0.6;
   for (let it = 0; it < 300; it++) {
