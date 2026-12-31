@@ -111,6 +111,50 @@ def test_entity_search_opens_a_dossier_with_evidence(page: Page):
     expect(page.locator("#evidence-list")).not_to_be_empty()
 
 
+def _graph_titles(page: Page, selector: str) -> list[str]:
+    return page.eval_on_selector_all(selector, "els => els.map(e => e.querySelector('title').textContent)")
+
+
+def test_graph_circles_open_dossiers_and_lines_show_evidence(page: Page):
+    page.click("#tab-ent")
+    circles = page.locator("#graph circle")
+    expect(circles.first).to_be_visible(timeout=SLOW)
+    expect(page.locator("#graph-title")).to_contain_text("most connected")
+    # a click on a circle opens that entity and centres the graph on it
+    name = _graph_titles(page, "#graph circle")[0].rsplit(" (", 1)[0]
+    circles.first.click()
+    expect(page.locator("#dossier")).to_contain_text(name, timeout=SLOW)
+    expect(page.locator("#graph-title")).to_contain_text(f"Graph around {name}", timeout=SLOW)
+    # a click on a typed relation line shows the sentences behind it
+    titles = _graph_titles(page, "#graph line.hit")
+    typed = [i for i, t in enumerate(titles) if " mentioned with " not in t]
+    assert typed, f"no typed relation around {name}: {titles}"
+    # a pair with a typed relation is drawn once, so no weaker line covers its clicks
+    pairs = [tuple(sorted(t.split(" (")[0].split())) for t in titles]
+    assert len(pairs) == len(set(pairs)), f"two lines for one pair: {titles}"
+    page.locator("#graph line.hit").nth(typed[0]).click()
+    expect(page.locator("#evidence-panel")).to_be_visible(timeout=SLOW)
+    expect(page.locator("#evidence-list")).not_to_be_empty()
+
+
+def test_graph_works_from_the_keyboard(page: Page):
+    page.click("#tab-ent")
+    circles = page.locator("#graph circle")
+    expect(circles.first).to_be_visible(timeout=SLOW)
+    names = [t.rsplit(" (", 1)[0] for t in _graph_titles(page, "#graph circle")]
+    second = circles.nth(1)
+    expect(second).to_have_attribute("role", "button")
+    second.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#dossier")).to_contain_text(names[1], timeout=SLOW)
+    line = page.locator("#graph line.hit").first
+    expect(line).to_be_visible(timeout=SLOW)
+    line.focus()
+    page.keyboard.press(" ")
+    expect(page.locator("#evidence-panel")).to_be_visible(timeout=SLOW)
+    expect(page.locator("#evidence-list")).not_to_be_empty()
+
+
 def test_analysis_runs_to_review(page: Page):
     page.click("#tab-wf")
     page.fill("#wf-q", "The Kestrel Dawn went dark near the strait again. What should we do?")
