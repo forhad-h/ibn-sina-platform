@@ -79,11 +79,13 @@ The job's scores with that model (27 questions, hash embeddings), which CI gates
 | | citation precision | fact recall | answer accuracy | abstention accuracy |
 |---|---|---|---|---|
 | before the citation retry | 1.00 (of none) | 0.96 | 0.00 | 1.00 |
-| with the retry | 0.70 to 0.75 | 0.84 to 0.92 | 0.36 to 0.52 | 1.00 |
+| with the retry | 0.70 to 0.75 | 0.84 to 0.96 | 0.24 to 0.52 | 1.00 |
 
-`answer_accuracy` needs every key fact and every citation right at once, and it swung between 0.36 and 0.52 across
-runs of the same model, so CI gates it at 0.30: the gate is there to catch citations disappearing, not to grade the
-model's writing.
+`answer_accuracy` needs every key fact and every citation right at once, and it swung between 0.24 and 0.52 across
+runs of this one model, so CI prints it but doesn't gate it. The gates are on `retrieval_hit_rate`,
+`retrieval_mrr`, `citation_precision`, `fact_recall` and `abstention_accuracy`, which hold steady and catch the
+same faults: citations disappearing, answers drifting off their sources, or the model being pressed into answering
+what it should decline.
 
 Retrieval scores 1.00 whatever the model. The briefing run is gated only on the parts that don't depend on the
 model's writing (every kept sentence cited, mean support, source precision): a 1.5B model covers few of the
