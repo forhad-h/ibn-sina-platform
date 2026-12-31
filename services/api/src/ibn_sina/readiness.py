@@ -47,6 +47,10 @@ def check(settings, env: dict | None = None) -> list[Finding]:
             "organisation's PKCS#12 certificate")
     elif not Path(settings.briefing_signing_key).is_file():
         err("IBN_SINA_BRIEFING_SIGNING_KEY", f"{settings.briefing_signing_key} does not exist")
+    else:
+        _check_signing_key(settings, err, warn)
+    if settings.briefing_trust_roots and not Path(settings.briefing_trust_roots).is_file():
+        err("IBN_SINA_BRIEFING_TRUST_ROOTS", f"{settings.briefing_trust_roots} does not exist")
     if not settings.injection_guard:
         err("IBN_SINA_INJECTION_GUARD", "the prompt-injection screen of retrieved text is off")
     if settings.auth == "oidc":
@@ -82,3 +86,28 @@ def enforce(settings) -> list[Finding]:
     if settings.environment == "production" and errors:
         raise ValueError("not ready for production:\n  " + "\n  ".join(str(f) for f in errors))
     return [f for f in findings if f.level == "warning"]
+
+
+def _check_signing_key(settings, err, warn) -> None:
+    """The organisation's PKCS#12 opens with the configured password and its certificate is in date."""
+    from datetime import UTC, datetime, timedelta
+
+    from ibn_sina.briefing.signing import BriefingSigner
+
+    signer = BriefingSigner(settings.briefing_signing_key, settings.briefing_signing_password or None,
+                            settings.data_dir)
+    try:
+        cert = signer._load().signing_cert
+    except Exception:  # noqa: BLE001 - wrong password, not a PKCS#12, unsupported key
+        err("IBN_SINA_BRIEFING_SIGNING_KEY", "could not be opened as a PKCS#12 bundle with "
+            "IBN_SINA_BRIEFING_SIGNING_PASSWORD")
+        return
+    now = datetime.now(UTC)
+    if now > cert.not_valid_after:
+        err("IBN_SINA_BRIEFING_SIGNING_KEY", f"the signing certificate expired on {cert.not_valid_after:%Y-%m-%d}")
+    elif now < cert.not_valid_before:
+        err("IBN_SINA_BRIEFING_SIGNING_KEY", f"the signing certificate is not valid until "
+            f"{cert.not_valid_before:%Y-%m-%d}")
+    elif cert.not_valid_after - now < timedelta(days=30):
+        warn("IBN_SINA_BRIEFING_SIGNING_KEY", f"the signing certificate expires on {cert.not_valid_after:%Y-%m-%d}; "
+             "renew it (briefings signed with the old one keep verifying if the new one comes from the same CA)")

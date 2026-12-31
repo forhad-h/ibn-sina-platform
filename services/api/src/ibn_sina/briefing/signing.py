@@ -5,6 +5,11 @@ modified signature in a PDF reader and in :func:`verify`. The signer is a PKCS#1
 ``IBN_SINA_BRIEFING_SIGNING_KEY``. Without one, a self-signed development certificate is created on first
 use under the data directory, which proves integrity (the file was not changed) but not identity: a
 reader will call the signer untrusted until an organisation certificate is configured.
+
+A briefing counts as this deployment's (``trusted``) when its signer is the configured certificate, or chains
+to a CA certificate in the configured bundle and names the same organisation (so a briefing signed before the
+certificate was renewed still verifies, and another customer of the same CA does not), or chains to a root in
+``IBN_SINA_BRIEFING_TRUST_ROOTS`` (a PEM file the operator adds, for example the previous CA after a change).
 """
 
 from __future__ import annotations
@@ -56,10 +61,12 @@ class VerifyResult:
 
 
 class BriefingSigner:
-    def __init__(self, key_path: str | Path | None, password: str | None, data_dir: str | Path) -> None:
+    def __init__(self, key_path: str | Path | None, password: str | None, data_dir: str | Path,
+                 trust_roots: str | Path | None = None) -> None:
         self.key_path = Path(key_path) if key_path else Path(data_dir) / "signing" / "dev-signer.p12"
         self.password = password.encode() if password else None
         self.self_signed = not key_path
+        self.trust_roots_path = Path(trust_roots) if trust_roots else None
         self._signer = None
         self._lock = Lock()
 
@@ -81,6 +88,37 @@ class BriefingSigner:
     def signer_name(self) -> str:
         return self._load().signing_cert.subject.human_friendly
 
+    def _organisation_cas(self) -> list:
+        """The CA certificates that came with the configured bundle (its issuing chain)."""
+        signer = self._load()
+        out = []
+        for cert in signer.cert_registry:
+            bc = cert.basic_constraints_value
+            if cert != signer.signing_cert and bc is not None and bc["ca"].native:
+                out.append(cert)
+        return out
+
+    def _extra_roots(self) -> list:
+        if not self.trust_roots_path:
+            return []
+        from asn1crypto import pem
+        from asn1crypto import x509 as asn1_x509
+
+        data = self.trust_roots_path.read_bytes()
+        if not pem.detect(data):
+            return [asn1_x509.Certificate.load(data)]
+        return [asn1_x509.Certificate.load(der) for _, _, der in pem.unarmor(data, multiple=True)]
+
+    def check_validity(self, when: datetime | None = None) -> None:
+        """Refuse a signing certificate that is expired or not yet valid: such a signature would never verify."""
+        cert = self._load().signing_cert
+        now = when or datetime.now(UTC)
+        start, end = cert.not_valid_before, cert.not_valid_after
+        if now < start:
+            raise ValueError(f"the briefing signing certificate is not valid until {start.isoformat()}")
+        if now > end:
+            raise ValueError(f"the briefing signing certificate expired on {end.isoformat()}")
+
     def sign(self, pdf: bytes, *, reason: str = "Machine-generated intelligence briefing",
              location: str = "Ibn Sina") -> tuple[bytes, SignatureInfo]:
         from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
@@ -88,6 +126,7 @@ class BriefingSigner:
         from pyhanko.sign.fields import MDPPerm
 
         signer = self._load()
+        self.check_validity()
         meta = signers.PdfSignatureMetadata(
             field_name=FIELD_NAME, certify=True, docmdp_permissions=MDPPerm.NO_CHANGES,
             reason=reason, location=location, name="Ibn Sina",
@@ -112,22 +151,45 @@ class BriefingSigner:
         if not sigs:
             return VerifyResult(signed=False, detail="the PDF has no digital signature")
         sig = next((s for s in sigs if s.field_name == FIELD_NAME), sigs[0])
-        context = ValidationContext(trust_roots=[self._load().signing_cert], allow_fetching=False,
-                                    revocation_mode="soft-fail")
+        ours = self._load().signing_cert
+
+        def check(roots: list):
+            context = ValidationContext(trust_roots=roots, allow_fetching=False, revocation_mode="soft-fail")
+            return validate_pdf_signature(sig, context)
+
         try:
-            status = validate_pdf_signature(sig, context)
+            # this deployment's certificate itself, or a root the operator added
+            status = check([ours, *self._extra_roots()])
+            trusted = bool(status.trusted)
+            cas = self._organisation_cas()
+            if not trusted and cas and status.intact and status.valid:
+                # signed under the same organisation's CA (e.g. before the certificate was renewed)
+                chained = check(cas)
+                org = _organisation(ours)
+                if chained.trusted and org is not None and _organisation(chained.signing_cert) == org:
+                    status, trusted = chained, True
         except Exception as exc:  # noqa: BLE001
             return VerifyResult(signed=True, detail=f"signature could not be validated: {exc}")
         coverage = getattr(status.coverage, "name", str(status.coverage))
         modified = bool(getattr(status, "docmdp_ok", True) is False) or coverage != "ENTIRE_FILE"
         when = status.signer_reported_dt
         return VerifyResult(
-            signed=True, intact=bool(status.intact), valid=bool(status.valid), trusted=bool(status.trusted),
+            signed=True, intact=bool(status.intact), valid=bool(status.valid), trusted=trusted,
             covers_whole_file=coverage == "ENTIRE_FILE", modified=modified,
             signer=status.signing_cert.subject.human_friendly if status.signing_cert else None,
             signed_at=when.isoformat() if when else None,
             detail=status.summary() if hasattr(status, "summary") else "",
         )
+
+
+def _organisation(cert) -> str | None:
+    """The certificate's organisation name, or None when it has none (then it can't be matched)."""
+    if cert is None:
+        return None
+    value = cert.subject.native.get("organization_name")
+    if isinstance(value, list):
+        value = value[0] if value else None
+    return value or None
 
 
 def _write_dev_pkcs12(path: Path, password: bytes | None) -> None:
