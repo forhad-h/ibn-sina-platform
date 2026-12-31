@@ -90,7 +90,8 @@ def build_services(settings: Settings, *, store: Store | None = None, embedder: 
     if settings.entities_enabled:
         ingestor.listeners.append(entities.index_document)
     signer = BriefingSigner(settings.briefing_signing_key or None, settings.briefing_signing_password or None,
-                            settings.data_dir, trust_roots=settings.briefing_trust_roots or None
+                            settings.data_dir, trust_roots=settings.briefing_trust_roots or None,
+                            timestamp_url=settings.briefing_timestamp_url or None
                             ) if settings.briefing_sign else None
     briefings = BriefingService(
         store, BriefingGenerator(store, retriever, writer or writer_for(llm)),

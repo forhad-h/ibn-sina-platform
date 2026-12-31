@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     briefing_signing_password: str = ""
     # PEM file of extra roots a briefing may chain to and still count as this deployment's (e.g. the previous CA)
     briefing_trust_roots: str = ""
+    # RFC 3161 time-stamping authority: each signature carries a trusted time, so briefings signed before the
+    # signing certificate expired keep verifying afterwards. The authority's own root goes in briefing_trust_roots.
+    briefing_timestamp_url: str = ""
     briefing_watermark: bool = True  # classification + "AI-GENERATED" watermark on PDF pages
     scheduler_enabled: bool = False  # run due briefing schedules from the API process
     scheduler_interval_seconds: int = Field(default=30, ge=5)
