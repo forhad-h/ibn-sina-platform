@@ -317,3 +317,25 @@ def test_wikidata_linker_links_only_a_single_fitting_match():
     assert linker.link(Entity("1", "Norway", "location")) == "Q20"
     assert linker.link(Entity("2", "Mercury", "organization")) is None
     assert linker.link(Entity("3", "IR-2026-017", "event")) is None  # events are not looked up
+
+
+def test_model_spans_keep_corpus_types_and_skip_identifiers_and_generic_words():
+    text = ("MV Kestrel Dawn (IMO 9372212) left port. Later the Kestrel Dawn met Vessels near Coastal waters. "
+            "AIS showed an engine failure. Jonas Albrecht reported it.")
+
+    class Noisy:
+        def predict_entities(self, t, labels, threshold):
+            def at(name, label):
+                s = t.index(name, t.index("Later") if name == "Kestrel Dawn" else 0)
+                return {"start": s, "end": s + len(name), "text": name, "label": label, "score": 0.9}
+            return [at("Kestrel Dawn", "person"), at("IMO 9372212", "ship"), at("Vessels", "ship"),
+                    at("Coastal", "organization"), at("AIS", "organization"), at("engine failure", "event"),
+                    at("Jonas Albrecht", "person")]
+
+    doc, chunk = _doc_and_chunk(text)
+    out = ModelAssistedExtractor(GlinerDetector(model_obj=Noisy())).extract(doc, [chunk], {})
+    got = {(m.entity_type, m.name) for m in out.mentions}
+    assert ("person", "Jonas Albrecht") in got  # a real name the model adds
+    assert ("person", "Kestrel Dawn") not in got and ("vessel", "Kestrel Dawn") in got
+    names = {m.name for m in out.mentions}
+    assert not names & {"IMO 9372212", "Vessels", "Coastal", "AIS", "engine failure"}
