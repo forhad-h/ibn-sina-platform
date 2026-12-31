@@ -145,6 +145,8 @@ because it called ships people.
 
 - The Claude extractor and the Wikidata linker are tested with stand-ins only (no API key in CI; Wikidata is off
   by default). GLiNER and spaCy run with their real models in CI's `ner-models` job.
-- The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel;
-  e2e/test_browser.py); the graph's
-  clicks are still checked only with jsdom.
+- The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel, and the
+  graph: clicking a circle opens its dossier, clicking a relation line shows its evidence, and both work from the
+  keyboard with Enter or Space; e2e/test_browser.py). No two lines lie on top of each other: a pair with a typed
+  relation leaves out its weaker "mentioned with" line, and a pair with several typed relations draws them side by
+  side. Both were found in CI, where the covered line could not be clicked (WebKit, then Firefox).
