@@ -41,3 +41,17 @@ def format_context(passages: list[ScoredChunk]) -> str:
 
 def user_message(question: str, passages: list[ScoredChunk]) -> str:
     return f"Source passages:\n\n{format_context(passages)}\n\nQuestion: {question}"
+
+
+# Smaller local models answer correctly but often ignore the citation rule, and an answer with no citation is
+# withheld as ungrounded. Asking once more, with the rule as the last thing they read, usually fixes it.
+CITE_REMINDER = """Your answer had no citations, so it cannot be used. Answer the question again, exactly as \
+before, but put the number of the passage each sentence comes from in square brackets at the end of that \
+sentence, like this: "Reports are filed within 24 hours [2]." Use only the passage numbers above. \
+Write nothing else: no preamble, no list of sources at the end."""
+
+
+def has_citation(text: str, passages: int) -> bool:
+    import re
+
+    return any(1 <= int(n) <= passages for n in re.findall(r"\[\s*(\d+)\s*[,;\]]", text or ""))

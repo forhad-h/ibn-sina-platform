@@ -6,7 +6,7 @@ import httpx
 
 from ibn_sina.llm import Generation
 from ibn_sina.models import ChatTurn, ScoredChunk
-from ibn_sina.rag.prompt import SYSTEM_PROMPT, user_message
+from ibn_sina.rag.prompt import CITE_REMINDER, SYSTEM_PROMPT, has_citation, user_message
 
 
 class OllamaLLM:
@@ -21,11 +21,28 @@ class OllamaLLM:
         messages = [{"role": "system", "content": SYSTEM_PROMPT}]
         messages += [{"role": t.role, "content": t.content} for t in history]
         messages.append({"role": "user", "content": user_message(question, passages)})
+        data = self._chat(messages)
+        text = data["message"]["content"].strip()
+        usage = _usage(data)
+        if text and not has_citation(text, len(passages)):
+            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": CITE_REMINDER}]
+            again = self._chat(messages)
+            retried = again["message"]["content"].strip()
+            for k, v in _usage(again).items():
+                if isinstance(v, int):
+                    usage[k] = (usage.get(k) or 0) + v
+            if has_citation(retried, len(passages)):
+                text = retried
+        return Generation(text, self.name, usage)
+
+    def _chat(self, messages: list[dict]) -> dict:
         resp = self._client.post(
             "/api/chat",
             json={"model": self.model, "messages": messages, "stream": False, "options": {"temperature": 0}},
         )
         resp.raise_for_status()
-        data = resp.json()
-        usage = {"input_tokens": data.get("prompt_eval_count"), "output_tokens": data.get("eval_count")}
-        return Generation(data["message"]["content"].strip(), self.name, usage)
+        return resp.json()
+
+
+def _usage(data: dict) -> dict:
+    return {"input_tokens": data.get("prompt_eval_count"), "output_tokens": data.get("eval_count")}

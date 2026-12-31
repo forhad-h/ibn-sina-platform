@@ -92,3 +92,53 @@ def test_ollama_chat_request():
     client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(handler))
     gen = OllamaLLM("http://ollama", "llama3.2", client=client).answer("Q?", _passages("one"), [])
     assert gen.text == "Answer [1]" and gen.model_id == "ollama:llama3.2"
+
+
+def test_a_local_model_that_forgets_citations_is_asked_once_more():
+    """Smaller local models answer well but drop the [n] markers, and an uncited answer is withheld."""
+    import json
+
+    from ibn_sina.llm.openai_compat import LocalLLM, OpenAICompatClient
+
+    passages = _passages("Reports go in 24 hours.")
+    sent: list[list[dict]] = []
+
+    def ollama(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.read())["messages"])
+        text = "Reports go in 24 hours [1]." if len(sent) > 1 else "Reports go in 24 hours."
+        return httpx.Response(200, json={"message": {"content": text}, "prompt_eval_count": 10, "eval_count": 5})
+
+    client = httpx.Client(base_url="http://ollama", transport=httpx.MockTransport(ollama))
+    gen = OllamaLLM("http://ollama", "qwen2.5:1.5b", client=client).answer("When?", passages, [])
+    assert gen.text == "Reports go in 24 hours [1]." and len(sent) == 2
+    assert sent[1][-2]["role"] == "assistant" and "no citations" in sent[1][-1]["content"]
+    assert gen.usage == {"input_tokens": 20, "output_tokens": 10}  # both calls counted
+
+    calls: list[str] = []
+
+    def openai(request: httpx.Request) -> httpx.Response:
+        calls.append("x")
+        text = "Reports go in 24 hours [1]." if len(calls) > 1 else "Reports go in 24 hours."
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                                         "usage": {"prompt_tokens": 10, "completion_tokens": 5}})
+
+    http = httpx.Client(base_url="http://vllm/v1", transport=httpx.MockTransport(openai))
+    llm = LocalLLM(OpenAICompatClient("http://vllm/v1", "qwen2.5:1.5b", http=http))
+    assert llm.answer("When?", passages, []).text == "Reports go in 24 hours [1]." and len(calls) == 2
+
+
+def test_a_model_that_never_cites_is_left_alone_so_the_answer_stays_ungrounded():
+    from ibn_sina.llm.openai_compat import LocalLLM, OpenAICompatClient
+
+    calls: list[str] = []
+
+    def never(request: httpx.Request) -> httpx.Response:
+        calls.append("x")
+        return httpx.Response(200, json={"choices": [{"message": {"content": "No markers at all."},
+                                                      "finish_reason": "stop"}], "usage": {}})
+
+    http = httpx.Client(base_url="http://vllm/v1", transport=httpx.MockTransport(never))
+    llm = LocalLLM(OpenAICompatClient("http://vllm/v1", "m", http=http))
+    gen = llm.answer("When?", _passages("one"), [])
+    assert gen.text == "No markers at all." and len(calls) == 2  # asked twice, then left as it is
+    assert resolve(gen.text, _passages("one"))[1] == []

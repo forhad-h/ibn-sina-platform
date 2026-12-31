@@ -48,12 +48,29 @@ sentences.
 ## What is tested
 
 The client, the tool loop, the roles and the briefing writer are tested against a stand-in server that speaks
-the OpenAI wire format (tool calls, `response_format`, errors). **No real model has been run**: the sandbox this
-was built in has no GPU and cannot download model weights. Before relying on it, run the evaluation suites
-against your server:
+the OpenAI wire format (tool calls, `response_format`, errors).
+
+CI's `local-models` job also runs a **real** small model on the CPU: Ollama serving Qwen2.5 1.5B, driven through
+both clients (the native Ollama one and the OpenAI-compatible one used for vLLM) over the question set, and
+through the briefing writer. It found two things worth knowing about small models:
+
+* **They answer well but forget to cite.** Qwen2.5 1.5B got 96% of the key facts, with no citation markers at
+  all, so every answer was withheld as ungrounded. Both clients now ask once more, with the citation rule as the
+  last thing the model reads, and keep the second answer when it cites. A model that still doesn't cite is left
+  as it is, so nothing is attributed to a passage the model didn't point at.
+* **They loop.** Ollama stopped a looping generation with a 500 ("token repeat limit reached"), and that one
+  section failed the whole briefing. A section whose model call fails is now quoted from its sources instead, and
+  the briefing's model id says how many sections fell back.
+
+A 1.5B model is far smaller than the 70B this path is meant for, so treat its scores as a floor. On real GPUs,
+run the evaluation suites against your own server:
 
 ```
 IBN_SINA_LLM_PROVIDER=vllm IBN_SINA_VLLM_URL=http://vllm:8000/v1 ibn-sina eval-agent
 IBN_SINA_LLM_PROVIDER=vllm IBN_SINA_VLLM_URL=http://vllm:8000/v1 ibn-sina eval-workflows
 IBN_SINA_LLM_PROVIDER=vllm IBN_SINA_VLLM_URL=http://vllm:8000/v1 ibn-sina eval
 ```
+
+The job's scores, for comparison (27 questions, hash embeddings, `qwen2.5:1.5b`): see the table in the PR that
+added it. `retrieval_hit_rate` and `abstention_accuracy` are 1.00 whatever the model, since retrieval and the
+"not covered" path don't depend on it.
