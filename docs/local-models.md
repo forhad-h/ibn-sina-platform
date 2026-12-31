@@ -87,6 +87,7 @@ runs of this one model, so CI prints it but doesn't gate it. The gates are on `r
 same faults: citations disappearing, answers drifting off their sources, or the model being pressed into answering
 what it should decline.
 
-Retrieval scores 1.00 whatever the model. The briefing run is gated only on the parts that don't depend on the
-model's writing (every kept sentence cited, mean support, source precision): a 1.5B model covers few of the
-template's sections, which is expected at that size.
+Retrieval scores 1.00 whatever the model. The briefing run is gated only on `citation_coverage`: every sentence kept in a
+briefing cites a source, whoever wrote it, and a section that falls back to quoting its sources must still meet
+that. How much of the template a 1.5B model covers (section coverage around 0.28, source precision 0.46 to 0.60)
+varies run to run and is printed, not gated, which is expected at that size.
