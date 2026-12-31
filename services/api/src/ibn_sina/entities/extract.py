@@ -35,6 +35,7 @@ from ibn_sina.entities.models import (
 )
 from ibn_sina.entities.normalize import fold
 from ibn_sina.entities.rules import (
+    LEADING_NOISE,
     Candidate,
     Unit,
     UnitRelation,
@@ -157,22 +158,58 @@ class ModelAssistedExtractor(RuleExtractor):
         self.detector = detector
         self.name = detector.name
 
+    def learn(self, document: Document, chunks: list[Chunk], gazetteer: dict[str, str]) -> dict[str, str]:
+        # The rules' types come first ("MV Kestrel Dawn" is a vessel however a model labels "the Kestrel Dawn");
+        # a model's name is only learned when neither the rules nor the corpus typed it already.
+        rules: dict[str, str] = {}
+        model: dict[str, str] = {}
+        for ch in chunks:
+            _, rule_cands = extract_candidates(ch.content, gazetteer)
+            rules.update(learn_names(rule_cands))
+            _, cands = self.candidates(ch.content, gazetteer)
+            found = [c for c in cands if c.method not in ("rules", "gazetteer")]
+            for name, etype in learn_names(found).items():
+                model.setdefault(name, etype)
+        return {**{k: v for k, v in model.items() if k not in gazetteer}, **rules}
+
     def candidates(self, content: str, gazetteer: dict[str, str]) -> tuple[list[Unit], list[Candidate]]:
         unit_list, rule_cands = extract_candidates(content, gazetteer)
         typed = [r for r in rule_cands if r.method != "gazetteer"]
+        known = [r for r in rule_cands if r.method == "gazetteer"]
         found = list(typed)
         model: list[Candidate] = []
         for c in self.detector.detect(content):
+            if _model_noise(c):
+                continue
             if any(r.start < c.end and c.start < r.end for r in typed):
                 continue  # the rules' typed span (with its prefix or identifier) wins
+            if any(g.start <= c.start and c.end <= g.end and g.entity_type != c.entity_type for g in known):
+                continue  # a name the corpus already typed ("MV Kestrel Dawn" earlier) keeps that type
             c.unit = _unit_of(unit_list, c.start)
             if c.unit >= 0:
                 model.append(c)
         found += model
-        # A gazetteer hit only fills a gap that neither the rules nor the model covered.
-        found += [g for g in rule_cands if g.method == "gazetteer"
-                  and not any(c.start < g.end and g.start < c.end for c in found)]
+        # A gazetteer hit fills any gap the rules and the model left.
+        found += [g for g in known if not any(c.start < g.end and g.start < c.end for c in found)]
         return unit_list, sorted(found, key=lambda c: c.start)
+
+
+# Single words a NER model tags as names that are kinds of thing or technical terms, not names.
+GENERIC_WORDS = {
+    "authority", "agency", "vessel", "vessels", "ship", "ships", "tanker", "tankers", "incident", "incidents",
+    "port", "harbour", "harbor", "district", "company", "navy", "coastguard", "government", "ministry",
+    "ais", "gnss", "gps", "osint", "imo", "mmsi", "utc", "eez", "vhf",
+}
+_IDENTIFIER_SPAN = re.compile(r"^(?:IMO|MMSI)\b|^[\d\s-]+$")
+
+
+def _model_noise(c: Candidate) -> bool:
+    """Model spans that are not names: identifiers ("IMO 9372212"), lower-case phrases ("engine failure"), and a
+    single generic word the rules also skip ("Vessels", "Coastal")."""
+    text = c.text.strip()
+    if not text or not text[0].isupper() or _IDENTIFIER_SPAN.search(text):
+        return True
+    return len(text.split()) == 1 and (fold(text) in LEADING_NOISE or fold(text) in GENERIC_WORDS)
 
 
 class GlinerDetector:
