@@ -43,7 +43,7 @@ mentions disappear.
 | Data model | `entities/models.py`, `store/schema.sql` | `entities` (the spec's columns plus identifiers and counts), `entity_mentions` (the spec's columns plus type, name, sentence, identifiers, attributes, source), `entity_relation_evidence`, `entity_overrides`, `entity_feed_records`, and the `entity_relations` view. |
 | Rule-based extraction (default) | `entities/rules.py` | Capitalised name spans, typed by context: vessel prefixes (MV, M/V, FV…) and ship words before a name ("the tanker Kestrel Dawn"), an IMO/MMSI number in brackets after it, person titles and roles ("Captain", "Mira Talvik, chief executive of"), organisation and place suffixes, "flies the flag of", a built-in country list, incident IDs, aircraft registrations, defined acronyms ("… Authority (MSMA)"). IMO numbers are checked against their check digit; a failed check is kept as an attribute, not as an identifier. Sentence-initial words ("The", "Coastal") and possessives are trimmed. Names learned anywhere in the corpus (the gazetteer) are found again wherever they recur, including lower-case multi-word place names. |
 | Relations | `entities/rules.py` | Short cue phrases between two names in one sentence or list item: owned by, operated/chartered by, flag state (including "registered in" for ships), commands ("'s master, Captain …", "Her master is …", resolving the pronoun to the last vessel named), leads, works for, located in, visited (arrived at, sailed for/from, towed into…), transferred cargo to, alongside, and an address in a list item. Two names in one sentence with no cue become *mentioned with*, the weakest link, kept apart from typed relations everywhere. Vessel class, watchlist status and date, roles and former names ("formerly named NORTHERN GALE", "the GREY PETREL is now the Silver Wake") become attributes. |
-| Model extractors (optional) | `entities/extract.py` | `gliner` (zero-shot NER) and `spacy` find names; the rules still add prefixes, identifiers, attributes and relation cues, and the model's names win over gazetteer hits. `anthropic` asks Claude for entities and relations as structured JSON (`output_config.format`, server-side refusal fallbacks); a relation is kept only if the sentence Claude quotes as evidence is in the chunk and both names occur inside it, so a link the passage doesn't state never reaches the graph. All three are tested with stand-ins only (see *Not tested here*). |
+| Model extractors (optional) | `entities/extract.py` | `gliner` (zero-shot NER) and `spacy` find names; the rules still add prefixes, identifiers, attributes and relation cues. A name the rules or the corpus already typed keeps that type (a model calling "the Kestrel Dawn" a person doesn't override "MV Kestrel Dawn" earlier), and model spans that are identifiers, lower-case phrases or one generic word ("Vessels", "AIS") are dropped. Both run with their real models in CI (see *Model extractors on the labelled sets*). `anthropic` asks Claude for entities and relations as structured JSON (`output_config.format`, server-side refusal fallbacks); a relation is kept only if the sentence Claude quotes as evidence is in the chunk and both names occur inside it, so a link the passage doesn't state never reaches the graph. Claude is tested with stand-ins only (see *Not tested here*). |
 | Resolution | `entities/resolve.py` | Union-find, strongest evidence first: analyst "same" overrides; shared identifiers (IMO, MMSI, registration, Wikidata, a feed record's identity, a former-name link); the same normalised name and type ("MV KESTREL DAWN" = "Kestrel Dawn", "Varrow Shipping Ltd" = "Varrow Shipping Limited"); acronyms (defined, or matching the initials with at most one word skipped); a surname or title + surname joined to the one full name it can mean, in the same document first, then the corpus (titles must agree, so "Ms Brask" can't join a "Mr Brask"); initials ("R. Okafor"); then Jaro-Winkler near-duplicates within a type. Every merge is checked for conflicts first: different IMO/MMSI numbers, an analyst "different" decision, or different first names ("Anton Brask", "Anna Brask") keep clusters apart. Each entity records which rules joined it. |
 | Stable IDs | `Resolver._build` | A cluster keeps the ID most of its mentions had; mentions extracted again (rebuild, re-indexed document) find their entity through their name key, so dossier links survive rebuilds. |
 | Analyst feedback | `EntityService.merge/split`, `entity_overrides` | Merge two entities or split names off one; decisions are stored as name-key pairs, survive re-extraction and rebuilds, and can be deleted to undo. |
@@ -122,10 +122,29 @@ acronyms, Jaro-Winkler; `entities/normalize.py`), and the feed record format (`e
 | Incremental resolution for large corpora | Resolution re-clusters all mentions on each change (fine for thousands of mentions). | Re-cluster only the blocks (type + name prefix, identifiers) touched by new mentions. |
 | Relation extraction with REBEL | Rules and Claude. | Another `EntityExtractor`; the quote check applies to any model. |
 
+## Model extractors on the labelled sets
+
+CI's `ner-models` job installs spaCy `en_core_web_sm` and GLiNER `gliner_multi-v2.1` (CPU) and scores them on the
+same hand-labelled sets as the rules, with gates a little under these scores:
+
+| Extractor | Set | Entity recall | Entity precision | Relation recall | Relation precision |
+|---|---|---|---|---|---|
+| rules | main | 1.00 | 1.00 | 1.00 | 1.00 |
+| spaCy | main | 1.00 | 0.89 | 1.00 | 1.00 |
+| spaCy | held-out | 1.00 | 0.86 | 0.83 | 1.00 |
+| GLiNER | main | 1.00 | 0.92 | 1.00 | 1.00 |
+| GLiNER | held-out | 1.00 | 0.90 | 0.83 | 0.83 |
+
+Merging, keeping apart, evidence and lookups score 1.00 for both. The models find nothing the rules miss on these
+documents and add some names the labels don't count, mostly document headings ("Maritime Watchlist"). They're worth
+turning on for documents unlike the sample corpus, where the rules' cues are rarer. Before the type and noise fixes
+above, the first real run had entity precision 0.70 to 0.82, and GLiNER linked one held-out relation in six,
+because it called ships people.
+
 ## Not tested here
 
-- GLiNER, spaCy and Claude extractors and the Wikidata linker are tested with stand-ins only: model downloads
-  and API keys aren't available in this environment.
+- The Claude extractor and the Wikidata linker are tested with stand-ins only (no API key in CI; Wikidata is off
+  by default). GLiNER and spaCy run with their real models in CI's `ner-models` job.
 - The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel;
   e2e/test_browser.py); the graph's
   clicks are still checked only with jsdom.

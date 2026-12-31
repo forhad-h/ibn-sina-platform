@@ -267,17 +267,21 @@ jobs:
         env:
           IBN_SINA_ENTITY_EXTRACTOR: spacy
         run: |
-          ibn-sina eval-entities --output spacy-entity-eval-report.json
+          ibn-sina eval-entities --output spacy-entity-eval-report.json --min-distinct-accuracy 1.0 --min-evidence-coverage 1.0 --min-lookup-accuracy 0.9 --min-entity-recall 0.95 \
+            --min-entity-precision 0.85 --min-merge-accuracy 0.95 --min-relation-recall 0.9 --min-relation-precision 0.9
           ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl \
-            --output spacy-holdout-entity-eval-report.json
+            --output spacy-holdout-entity-eval-report.json --min-distinct-accuracy 1.0 --min-evidence-coverage 1.0 --min-lookup-accuracy 0.9 --min-entity-recall 0.95 \
+            --min-entity-precision 0.8 --min-merge-accuracy 0.9 --min-relation-recall 0.75 --min-relation-precision 0.9
       - name: GLiNER (gliner_multi-v2.1) on the main and held-out sets
         working-directory: .
         env:
           IBN_SINA_ENTITY_EXTRACTOR: gliner
         run: |
-          ibn-sina eval-entities --output gliner-entity-eval-report.json
+          ibn-sina eval-entities --output gliner-entity-eval-report.json --min-distinct-accuracy 1.0 --min-evidence-coverage 1.0 --min-lookup-accuracy 0.9 --min-entity-recall 0.95 \
+            --min-entity-precision 0.88 --min-merge-accuracy 0.95 --min-relation-recall 0.9 --min-relation-precision 0.9
           ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl \
-            --output gliner-holdout-entity-eval-report.json
+            --output gliner-holdout-entity-eval-report.json --min-distinct-accuracy 1.0 --min-evidence-coverage 1.0 --min-lookup-accuracy 0.9 --min-entity-recall 0.95 \
+            --min-entity-precision 0.85 --min-merge-accuracy 0.9 --min-relation-recall 0.75 --min-relation-precision 0.75
       - if: always()
         uses: actions/upload-artifact@v4
         with:
