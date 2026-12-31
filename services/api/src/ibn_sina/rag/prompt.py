@@ -49,8 +49,9 @@ def user_message(question: str, passages: list[ScoredChunk]) -> str:
 # withheld as ungrounded. Asking once more, with the rule as the last thing they read, usually fixes it.
 CITE_REMINDER = """Your answer had no citations, so it cannot be used. Answer the question again, exactly as \
 before, but put the number of the passage each sentence comes from in square brackets at the end of that \
-sentence, like this: "Reports are filed within 24 hours [2]." Use only the passage numbers above. \
-Write nothing else: no preamble, no list of sources at the end."""
+sentence, like this: "Reports are filed within 24 hours [2]." Use only the passage numbers above, and only for \
+what that passage actually says. If the passages do not contain the answer, reply only that the documents do not \
+cover the question, and cite nothing. Write nothing else: no preamble, no list of sources at the end."""
 
 
 # An answer that says the passages don't cover the question is right to cite nothing: asking it again for a

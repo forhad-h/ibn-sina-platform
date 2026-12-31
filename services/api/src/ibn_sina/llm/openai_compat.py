@@ -87,7 +87,8 @@ class LocalLLM:
             for k, v in _usage(again["usage"]).items():
                 if isinstance(v, int):
                     usage[k] = (usage.get(k) or 0) + v
-            if has_citation(retried, len(passages)):
+            # the model may also put it right by declining, which is a good answer with no citation
+            if has_citation(retried, len(passages)) or declines(retried):
                 text = retried
         return Generation(text, self.name, usage)
 

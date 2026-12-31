@@ -164,3 +164,22 @@ def test_an_answer_that_says_the_documents_do_not_cover_it_is_not_asked_to_cite(
                                      "There is no information about that in the documents.",
                                      "This question cannot be answered from the sources."))
     assert not declines("Reports are filed within 24 hours.")
+
+
+def test_a_second_answer_that_declines_is_kept():
+    """The reminder leaves room to decline: a model that put it right that way is taken at its word."""
+    from ibn_sina.llm.openai_compat import LocalLLM, OpenAICompatClient
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append("x")
+        text = ("The documents do not cover the Director General's salary." if len(calls) > 1
+                else "The Director General earns a competitive salary.")
+        return httpx.Response(200, json={"choices": [{"message": {"content": text}, "finish_reason": "stop"}],
+                                         "usage": {}})
+
+    http = httpx.Client(base_url="http://vllm/v1", transport=httpx.MockTransport(handler))
+    gen = LocalLLM(OpenAICompatClient("http://vllm/v1", "m", http=http)).answer("Salary?", _passages("one"), [])
+    assert gen.text.startswith("The documents do not cover") and len(calls) == 2
+    assert resolve(gen.text, _passages("one"))[1] == []  # withheld as ungrounded, which is right here
