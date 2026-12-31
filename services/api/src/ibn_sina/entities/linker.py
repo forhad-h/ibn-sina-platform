@@ -23,11 +23,17 @@ USER_AGENT = "ibn-sina-entity-linker/0.1 (+https://github.com/forhad-h/ibn-sina-
 RETRY_ON = (429, 500, 502, 503, 504)
 CACHE_LIMIT = 50_000  # names seen, to keep a long ingest from growing without bound
 
+# Words Wikidata's own descriptions use for each kind of thing. The live run showed how much this matters:
+# Oman is described as a "sovereign state", which the first list did not know, so the country went unlinked.
 TYPE_HINTS = {
-    PERSON: ("politician", "businessperson", "officer", "person", "born", "admiral", "captain", "executive"),
+    PERSON: ("politician", "businessperson", "officer", "person", "born", "admiral", "captain", "executive",
+             "diplomat", "minister", "general", "engineer", "journalist", "lawyer", "academic"),
     ORGANIZATION: ("company", "organization", "organisation", "agency", "authority", "ministry", "group",
-                   "business", "enterprise", "corporation"),
-    LOCATION: ("country", "city", "port", "strait", "island", "sea", "town", "region", "cape", "bay", "capital"),
+                   "business", "enterprise", "corporation", "logistics", "shipping", "operator", "institution",
+                   "firm", "conglomerate", "manufacturer", "bank", "carrier of"),
+    LOCATION: ("country", "sovereign state", "city", "port", "strait", "island", "sea", "town", "region", "cape",
+               "bay", "capital", "village", "settlement", "province", "governorate", "district", "territory",
+               "peninsula", "gulf", "emirate", "municipality", "archipelago", "canal", "river", "oblast"),
     VESSEL: ("ship", "tanker", "vessel", "boat", "carrier"),
 }
 
@@ -54,9 +60,11 @@ class WikidataLinker:
         exact = [r for r in results if fold(r.get("label", "")) == key[1]
                  or fold(r.get("match", {}).get("text", "")) == key[1]]
         fitting = [r for r in exact if any(h in (r.get("description") or "").lower() for h in hints)]
-        qid = fitting[0]["id"] if len(fitting) == 1 else None
+        # Wikidata ranks the sense people mean first, and almost every place name is also some village's or a
+        # family name, so take the first candidate of the right kind rather than insisting it be the only one.
+        qid = fitting[0]["id"] if fitting else None
         if qid and entity.entity_type == PERSON and len(exact) > 1:
-            # many people share a name: that only one of them has a description we recognise means nothing
+            # many people share a name, so one fitting description says nothing about which of them this is
             qid = None
         if len(self._cache) >= CACHE_LIMIT:
             self._cache.clear()

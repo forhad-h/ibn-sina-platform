@@ -305,7 +305,7 @@ def test_model_detectors_add_names_the_rules_miss():
     assert [(c.entity_type, c.text) for c in spans] == [("person", "Jonas Albrecht")]
 
 
-def test_wikidata_linker_links_only_a_single_fitting_match():
+def test_wikidata_linker_takes_the_best_ranked_candidate_of_the_right_kind():
     def handler(request):
         q = request.url.params["search"]
         results = {"Norway": [{"id": "Q20", "label": "Norway", "description": "country in northern Europe"}],
@@ -317,6 +317,25 @@ def test_wikidata_linker_links_only_a_single_fitting_match():
     assert linker.link(Entity("1", "Norway", "location")) == "Q20"
     assert linker.link(Entity("2", "Mercury", "organization")) is None
     assert linker.link(Entity("3", "IR-2026-017", "event")) is None  # events are not looked up
+
+
+def test_wikidata_linker_leaves_a_name_many_people_share_unlinked():
+    """Wikidata's ranking says which Springfield people mean; for a person's name it says nothing."""
+    def handler(request):
+        q = request.url.params["search"]
+        results = {
+            "Springfield": [{"id": "Q28515", "label": "Springfield", "description": "city in Illinois"},
+                            {"id": "Q54089", "label": "Springfield", "description": "city in Missouri"}],
+            "Anton Brask": [{"id": "Q1", "label": "Anton Brask", "description": "Danish politician"},
+                            {"id": "Q2", "label": "Anton Brask", "description": "Norwegian footballer"}],
+            "Ingrid Solheim": [{"id": "Q3", "label": "Ingrid Solheim", "description": "Norwegian diplomat"}],
+        }
+        return httpx.Response(200, json={"search": results.get(q, [])})
+
+    linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert linker.link(Entity("1", "Springfield", "location")) == "Q28515"  # the better-known one
+    assert linker.link(Entity("2", "Anton Brask", "person")) is None  # two people of that name
+    assert linker.link(Entity("3", "Ingrid Solheim", "person")) == "Q3"  # only one
 
 
 def test_model_spans_keep_corpus_types_and_skip_identifiers_and_generic_words():

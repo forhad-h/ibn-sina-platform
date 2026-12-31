@@ -38,13 +38,14 @@ def test_what_wikidata_answers_for_these_names(linker, capsys):
         assert found is not None
 
 
-def test_a_country_and_a_strait_link_to_their_own_items(linker):
+def test_a_country_a_strait_and_a_capital_link_to_their_own_items(linker):
     assert linker.link(Entity("1", "Oman", "location")) == "Q842"
-    assert linker.link(Entity("2", "Strait of Hormuz", "location")) == "Q131221"
+    assert linker.link(Entity("2", "Strait of Hormuz", "location")) == "Q79883"
+    assert linker.link(Entity("3", "Muscat", "location")) == "Q3826"  # the capital, not the grape or the surname
 
 
 def test_a_well_known_organisation_links(linker):
-    assert linker.link(Entity("3", "Maersk", "organization")) is not None
+    assert linker.link(Entity("4", "Maersk", "organization")) == "Q18224"
 
 
 def test_a_name_that_could_mean_many_people_stays_unlinked(linker):
