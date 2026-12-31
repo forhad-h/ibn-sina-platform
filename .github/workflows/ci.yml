@@ -235,6 +235,55 @@ jobs:
           name: signin-screenshots
           path: e2e-artifacts/
 
+  ner-models:
+    # The model-based entity extractors with their real models (spaCy en_core_web_sm and GLiNER, CPU), scored on the
+    # same hand-labelled sets as the rule-based extractor: the main set and the held-out documents.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: services/api
+    env:
+      IBN_SINA_EMBEDDINGS_PROVIDER: hash
+      IBN_SINA_LLM_PROVIDER: extractive
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/api/pyproject.toml
+      - name: Install with the model extras (CPU-only PyTorch for GLiNER)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev,ner]"
+          python -m spacy download en_core_web_sm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: gliner-multi-v2.1
+      - name: spaCy (en_core_web_sm) on the main and held-out sets
+        working-directory: .
+        env:
+          IBN_SINA_ENTITY_EXTRACTOR: spacy
+        run: |
+          ibn-sina eval-entities --output spacy-entity-eval-report.json
+          ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl \
+            --output spacy-holdout-entity-eval-report.json
+      - name: GLiNER (gliner_multi-v2.1) on the main and held-out sets
+        working-directory: .
+        env:
+          IBN_SINA_ENTITY_EXTRACTOR: gliner
+        run: |
+          ibn-sina eval-entities --output gliner-entity-eval-report.json
+          ibn-sina eval-entities --corpus eval/holdout --dataset eval/datasets/holdout-entities.jsonl \
+            --output gliner-holdout-entity-eval-report.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ner-model-eval-reports
+          path: "*-entity-eval-report.json"
+
   kubernetes:
     # deploy/k8s on a real cluster (kind): the dev overlay with two API replicas and Postgres, checked end to end by
     # scripts/k8s_smoke.sh. The production overlay and the GPU components are schema-checked (no GPUs in CI).
