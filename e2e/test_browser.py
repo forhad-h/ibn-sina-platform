@@ -114,17 +114,20 @@ def test_entity_search_opens_a_dossier_with_evidence(page: Page):
 def _clickable_typed_line(page: Page) -> int:
     """The first typed relation line with a point along it that no other line covers, as an analyst would click."""
     index = page.evaluate("""() => {
-      const lines = [...document.querySelectorAll('#graph line.hit')];
+      const svg = document.querySelector('#graph');
+      const ctm = svg.getScreenCTM();
+      const lines = [...svg.querySelectorAll('line.hit')];
       for (let i = 0; i < lines.length; i++) {
         const el = lines[i];
         if (el.querySelector('title').textContent.includes(' mentioned with ')) continue;
-        const r = el.getBoundingClientRect();            // a line's box spans its two ends
-        const right = +el.getAttribute('x2') >= +el.getAttribute('x1');
-        const down = +el.getAttribute('y2') >= +el.getAttribute('y1');
+        const x1 = +el.getAttribute('x1'), y1 = +el.getAttribute('y1');
+        const x2 = +el.getAttribute('x2'), y2 = +el.getAttribute('y2');
         for (let t = 0.1; t < 0.95; t += 0.05) {
-          const x = r.left + (right ? t : 1 - t) * r.width;
-          const y = r.top + (down ? t : 1 - t) * r.height;
-          if (document.elementFromPoint(x, y) === el) return i;
+          const p = svg.createSVGPoint();            // the line's own coordinates, put where the screen has them
+          p.x = x1 + (x2 - x1) * t;
+          p.y = y1 + (y2 - y1) * t;
+          const s = p.matrixTransform(ctm);
+          if (document.elementFromPoint(s.x, s.y) === el) return i;
         }
       }
       return -1;
