@@ -57,7 +57,9 @@ through the briefing writer. It found two things worth knowing about small model
 * **They answer well but forget to cite.** Qwen2.5 1.5B got 96% of the key facts, with no citation markers at
   all, so every answer was withheld as ungrounded. Both clients now ask once more, with the citation rule as the
   last thing the model reads, and keep the second answer when it cites. A model that still doesn't cite is left
-  as it is, so nothing is attributed to a passage the model didn't point at.
+  as it is, so nothing is attributed to a passage the model didn't point at. An answer that says the passages
+  don't cover the question is never pressed for a citation: when it was, the model answered anyway, and
+  abstention accuracy halved.
 * **They loop.** Ollama stopped a looping generation with a 500 ("token repeat limit reached"), and that one
   section failed the whole briefing. A section whose model call fails is now quoted from its sources instead, and
   the briefing's model id says how many sections fell back.
@@ -71,6 +73,13 @@ IBN_SINA_LLM_PROVIDER=vllm IBN_SINA_VLLM_URL=http://vllm:8000/v1 ibn-sina eval-w
 IBN_SINA_LLM_PROVIDER=vllm IBN_SINA_VLLM_URL=http://vllm:8000/v1 ibn-sina eval
 ```
 
-The job's scores, for comparison (27 questions, hash embeddings, `qwen2.5:1.5b`): see the table in the PR that
-added it. `retrieval_hit_rate` and `abstention_accuracy` are 1.00 whatever the model, since retrieval and the
-"not covered" path don't depend on it.
+The job's scores with that model (27 questions, hash embeddings), which CI gates a little under:
+
+| | citation precision | fact recall | answer accuracy | abstention accuracy |
+|---|---|---|---|---|
+| before the citation retry | 1.00 (of none) | 0.96 | 0.00 | 1.00 |
+| with the retry | 0.70 to 0.72 | 0.84 to 0.88 | 0.48 to 0.52 | 1.00 |
+
+Retrieval scores 1.00 whatever the model. The briefing run is gated only on the parts that don't depend on the
+model's writing (every kept sentence cited, mean support, source precision): a 1.5B model covers few of the
+template's sections, which is expected at that size.
