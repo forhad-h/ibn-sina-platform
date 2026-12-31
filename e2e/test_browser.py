@@ -111,29 +111,22 @@ def test_entity_search_opens_a_dossier_with_evidence(page: Page):
     expect(page.locator("#evidence-list")).not_to_be_empty()
 
 
-def _clickable_typed_line(page: Page) -> int:
-    """The first typed relation line with a point along it that no other line covers, as an analyst would click."""
-    index = page.evaluate("""() => {
-      const svg = document.querySelector('#graph');
-      const ctm = svg.getScreenCTM();
-      const lines = [...svg.querySelectorAll('line.hit')];
-      for (let i = 0; i < lines.length; i++) {
-        const el = lines[i];
-        if (el.querySelector('title').textContent.includes(' mentioned with ')) continue;
-        const x1 = +el.getAttribute('x1'), y1 = +el.getAttribute('y1');
-        const x2 = +el.getAttribute('x2'), y2 = +el.getAttribute('y2');
-        for (let t = 0.1; t < 0.95; t += 0.05) {
-          const p = svg.createSVGPoint();            // the line's own coordinates, put where the screen has them
-          p.x = x1 + (x2 - x1) * t;
-          p.y = y1 + (y2 - y1) * t;
-          const s = p.matrixTransform(ctm);
-          if (document.elementFromPoint(s.x, s.y) === el) return i;
-        }
-      }
-      return -1;
-    }""")
-    assert index >= 0, "every typed relation line is covered along its whole length"
-    return index
+def _click_a_typed_relation(page: Page) -> str:
+    """Click the first typed relation line the browser lets an analyst click, and return its label.
+
+    Lines cross in a graph, so a given line can be covered at the point Playwright aims for; an analyst just
+    clicks one that isn't. Each line is tried in turn, and the test fails if none can be clicked at all.
+    """
+    titles = _graph_titles(page, "#graph line.hit")
+    typed = [i for i, t in enumerate(titles) if " mentioned with " not in t]
+    assert typed, f"no typed relation line in the graph: {titles}"
+    for i in typed:
+        try:
+            page.locator("#graph line.hit").nth(i).click(timeout=5_000)
+            return titles[i]
+        except playwright.sync_api.Error:
+            continue
+    raise AssertionError(f"none of the {len(typed)} typed relation lines could be clicked: {titles}")
 
 
 def _graph_titles(page: Page, selector: str) -> list[str]:
@@ -152,8 +145,6 @@ def test_graph_circles_open_dossiers_and_lines_show_evidence(page: Page):
     expect(page.locator("#graph-title")).to_contain_text(f"Graph around {name}", timeout=SLOW)
     # a click on a typed relation line shows the sentences behind it
     titles = _graph_titles(page, "#graph line.hit")
-    typed = [i for i, t in enumerate(titles) if " mentioned with " not in t]
-    assert typed, f"no typed relation around {name}: {titles}"
     # no two lines lie on top of each other: each pair and relation is drawn once, side by side where a pair has
     # several, so every line can be clicked
     assert len(titles) == len(set(titles)), f"two lines for one relation: {titles}"
@@ -161,8 +152,7 @@ def test_graph_circles_open_dossiers_and_lines_show_evidence(page: Page):
         "#graph line.hit", "els => els.map(e => [e.getAttribute('x1'), e.getAttribute('y1'),"
                            " e.getAttribute('x2'), e.getAttribute('y2')].join(','))")
     assert len(ends) == len(set(ends)), f"two lines in the same place: {ends}"
-    # lines cross in a graph, so click a typed line at a point where it is the element on top, as an analyst would
-    page.locator("#graph line.hit").nth(_clickable_typed_line(page)).click()
+    _click_a_typed_relation(page)
     expect(page.locator("#evidence-panel")).to_be_visible(timeout=SLOW)
     expect(page.locator("#evidence-list")).not_to_be_empty()
 
