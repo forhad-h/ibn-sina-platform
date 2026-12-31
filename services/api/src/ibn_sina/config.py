@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     spacy_model: str = "en_core_web_sm"
     entity_linker: Literal["none", "wikidata"] = "none"  # wikidata sends entity names to wikidata.org
     wikidata_url: str = "https://www.wikidata.org/w/api.php"
+    # what wikidata.org is told about the software asking; Wikimedia's policy asks for a contact page
+    wikidata_user_agent: str = ""
     graph_retrieval: bool = True  # add passages about entities named in a question to hybrid retrieval
     graph_retrieval_max_document_share: float = Field(default=0.5, gt=0, le=1)
 

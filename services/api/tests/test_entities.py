@@ -1,5 +1,6 @@
 """Phase 3: entity extraction, resolution, the graph, dossiers and graph retrieval (in-memory store)."""
 
+import importlib
 import json
 from types import SimpleNamespace as NS
 
@@ -339,3 +340,40 @@ def test_model_spans_keep_corpus_types_and_skip_identifiers_and_generic_words():
     assert ("person", "Kestrel Dawn") not in got and ("vessel", "Kestrel Dawn") in got
     names = {m.name for m in out.mentions}
     assert not names & {"IMO 9372212", "Vessels", "Coastal", "AIS", "engine failure"}
+
+
+def test_wikidata_linker_waits_and_tries_again_when_asked_to():
+    """Wikidata answers 429 while it wants us to slow down; a name lookup should not be lost."""
+    import ibn_sina.entities.linker as linker_module
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("user-agent"))
+        if len(seen) < 3:
+            return httpx.Response(429, headers={"retry-after": "0"}, json={})
+        return httpx.Response(200, json={"search": [
+            {"id": "Q842", "label": "Oman", "description": "country in Western Asia"}]})
+
+    waits: list[float] = []
+    linker_module.time.sleep = waits.append  # type: ignore[assignment]
+    try:
+        linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)))
+        assert linker.link(Entity("1", "Oman", "location")) == "Q842"
+    finally:
+        importlib.reload(linker_module)
+    assert len(seen) == 3 and waits == [0.0, 0.0]
+    assert "ibn-sina" in seen[0] and "github.com" in seen[0], "wikidata.org is told who is asking"
+
+
+def test_wikidata_linker_gives_up_after_the_last_try():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, json={})
+
+    linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)), attempts=2, backoff=0)
+    with pytest.raises(httpx.HTTPStatusError):
+        linker.link(Entity("1", "Oman", "location"))
+    assert len(calls) == 2

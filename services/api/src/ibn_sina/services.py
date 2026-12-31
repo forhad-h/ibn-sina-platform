@@ -154,9 +154,9 @@ def build_position_store(store: Store) -> PositionStore:
 
 def _linker(settings: Settings):
     if settings.entity_linker == "wikidata":
-        from ibn_sina.entities.linker import WikidataLinker
+        from ibn_sina.entities.linker import USER_AGENT, WikidataLinker
 
-        return WikidataLinker(settings.wikidata_url)
+        return WikidataLinker(settings.wikidata_url, user_agent=settings.wikidata_user_agent or USER_AGENT)
     return None
 
 

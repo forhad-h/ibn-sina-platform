@@ -52,7 +52,7 @@ mentions disappear.
 | Graph exploration | `EntityService.subgraph/path` | Neighbourhood up to three hops (typed relations ranked before co-mentions), the most connected part of the whole graph, and the shortest chain between two entities (typed relations preferred), each step with its evidence. |
 | Graph retrieval | `entities/retrieval.py` | A third ranked list in hybrid retrieval: entities named in the question (by name, alias, acronym or identifier) bring in the passages that mention them, whatever words those passages use, fused by RRF. Names found in more than half the documents are ignored, so the corpus's own authority doesn't steer every question. On by default (`IBN_SINA_GRAPH_RETRIEVAL`). |
 | Feeds (plug-in) | `entities/feeds.py` | `PUT /api/entity-feeds/{source}` or `ibn-sina entities import-feed` takes records (`id`, `type`, `name`, `aliases`, `identifiers`, `attributes`, `relations`, `observed_at`); each becomes mentions and relation evidence whose citation is the record. A registry record with an IMO number joins the tanker described in the documents. This is a thin importer on purpose: real feed adapters belong in the shared package (see below). |
-| Linking (optional) | `entities/linker.py` | Wikidata, off by default because it sends entity names to wikidata.org. Links only when exactly one item has the entity's name as its label and a description that fits the type. |
+| Linking (optional) | `entities/linker.py` | Wikidata, off by default because it sends entity names to wikidata.org. Links only when exactly one item has the entity's name as its label and a description that fits the type. Each name is looked up once (the cache clears at 50,000 names), and a lookup is retried while Wikidata asks us to wait or is having trouble; a lookup that still fails leaves the entity unlinked, because resolution never waits on the linker. Every request says which software is asking, as Wikimedia's policy asks (`IBN_SINA_WIKIDATA_USER_AGENT` to change it). CI's `entity-linker` job checks it against the real API: real places and organisations link, a name that could mean many people and names Wikidata has never heard of stay unlinked, and a country is not linked to something the corpus calls a vessel. |
 | Export | `entities/export.py` | Cypher (re-runnable MERGE statements with `:Vessel`, `:Person`… labels, relationship types in capitals, evidence counts and sentences) for the spec's Neo4j, GraphML for Gephi/yEd, and JSON. CI loads the Cypher into Neo4j 5 twice and queries it. |
 | Classification | `briefing/classification.py`, `spec/classification-levels.json` | Shared with the other platforms through bayt-al-hikma v0.1.0 (pinned copy; CI checks it still matches the tag). Codes are `UNCLASSIFIED`, `CUI`, `CONFIDENTIAL`, `SECRET`, `TOP_SECRET`; older spellings (`UNCLASS`, `TOP SECRET`, `TS`) still read correctly. A dossier is marked at the highest classification of its documents. |
 
@@ -143,8 +143,8 @@ because it called ships people.
 
 ## Not tested here
 
-- The Claude extractor and the Wikidata linker are tested with stand-ins only (no API key in CI; Wikidata is off
-  by default). GLiNER and spaCy run with their real models in CI's `ner-models` job.
+- The Claude extractor is tested with stand-ins only (no API key in CI). GLiNER and spaCy run with their real
+  models in CI's `ner-models` job, and the Wikidata linker against the real wikidata.org in `entity-linker`.
 - The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel, and the
   graph: clicking a circle opens its dossier, clicking a relation line shows its evidence, and both work from the
   keyboard with Enter or Space; e2e/test_browser.py). No two lines lie on top of each other: a pair with a typed
