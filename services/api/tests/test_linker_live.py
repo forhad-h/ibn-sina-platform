@@ -25,6 +25,19 @@ def linker() -> WikidataLinker:
     return WikidataLinker(timeout=20.0)
 
 
+def test_what_wikidata_answers_for_these_names(linker, capsys):
+    """Prints the candidates the linker sees, so a run's log shows why a name linked or did not."""
+    names = ["Oman", "Strait of Hormuz", "Muscat", "Maersk", "John Smith", "MV Kestrel Dawn"]
+    with capsys.disabled():
+        for name in names:
+            found = linker._search(name)
+            print(f"\n{name}:")
+            for r in found:
+                print(f"  {r.get('id'):10} label={r.get('label')!r} match={r.get('match', {}).get('text')!r} "
+                      f"desc={(r.get('description') or '')[:70]!r}")
+        assert found is not None
+
+
 def test_a_country_and_a_strait_link_to_their_own_items(linker):
     assert linker.link(Entity("1", "Oman", "location")) == "Q842"
     assert linker.link(Entity("2", "Strait of Hormuz", "location")) == "Q131221"

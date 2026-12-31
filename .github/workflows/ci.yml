@@ -254,7 +254,7 @@ jobs:
       - name: Link real places and organisations, and leave uncertain names alone
         env:
           IBN_SINA_LIVE_WIKIDATA: "1"
-        run: python -m pytest -q tests/test_linker_live.py
+        run: python -m pytest -q -s tests/test_linker_live.py
 
   ner-models:
     # The model-based entity extractors with their real models (spaCy en_core_web_sm and GLiNER, CPU), scored on the

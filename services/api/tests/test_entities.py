@@ -1,6 +1,5 @@
 """Phase 3: entity extraction, resolution, the graph, dossiers and graph retrieval (in-memory store)."""
 
-import importlib
 import json
 from types import SimpleNamespace as NS
 
@@ -342,7 +341,7 @@ def test_model_spans_keep_corpus_types_and_skip_identifiers_and_generic_words():
     assert not names & {"IMO 9372212", "Vessels", "Coastal", "AIS", "engine failure"}
 
 
-def test_wikidata_linker_waits_and_tries_again_when_asked_to():
+def test_wikidata_linker_waits_and_tries_again_when_asked_to(monkeypatch):
     """Wikidata answers 429 while it wants us to slow down; a name lookup should not be lost."""
     import ibn_sina.entities.linker as linker_module
 
@@ -356,12 +355,10 @@ def test_wikidata_linker_waits_and_tries_again_when_asked_to():
             {"id": "Q842", "label": "Oman", "description": "country in Western Asia"}]})
 
     waits: list[float] = []
-    linker_module.time.sleep = waits.append  # type: ignore[assignment]
-    try:
-        linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)))
-        assert linker.link(Entity("1", "Oman", "location")) == "Q842"
-    finally:
-        importlib.reload(linker_module)
+    # time.sleep is the real module's, so monkeypatch puts it back: the suite has slept for real since
+    monkeypatch.setattr(linker_module.time, "sleep", waits.append)
+    linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert linker.link(Entity("1", "Oman", "location")) == "Q842"
     assert len(seen) == 3 and waits == [0.0, 0.0]
     assert "ibn-sina" in seen[0] and "github.com" in seen[0], "wikidata.org is told who is asking"
 

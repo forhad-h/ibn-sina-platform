@@ -55,6 +55,9 @@ class WikidataLinker:
                  or fold(r.get("match", {}).get("text", "")) == key[1]]
         fitting = [r for r in exact if any(h in (r.get("description") or "").lower() for h in hints)]
         qid = fitting[0]["id"] if len(fitting) == 1 else None
+        if qid and entity.entity_type == PERSON and len(exact) > 1:
+            # many people share a name: that only one of them has a description we recognise means nothing
+            qid = None
         if len(self._cache) >= CACHE_LIMIT:
             self._cache.clear()
         self._cache[key] = qid
@@ -63,7 +66,7 @@ class WikidataLinker:
     def _search(self, name: str) -> list[dict[str, Any]]:
         """Wikidata's search, retried while it asks us to wait or is having trouble."""
         params = {"action": "wbsearchentities", "search": name, "language": "en", "format": "json",
-                  "limit": 5, "type": "item"}
+                  "limit": 20, "type": "item"}  # enough candidates that a shared name shows as shared
         for attempt in range(1, self.attempts + 1):
             resp = self._client.get(self.url, params=params, headers=self._headers)
             if resp.status_code in RETRY_ON and attempt < self.attempts:
