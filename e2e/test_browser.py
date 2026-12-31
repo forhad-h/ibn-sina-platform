@@ -111,6 +111,27 @@ def test_entity_search_opens_a_dossier_with_evidence(page: Page):
     expect(page.locator("#evidence-list")).not_to_be_empty()
 
 
+def _clickable_typed_line(page: Page) -> int:
+    """The first typed relation line with a point along it that no other line covers, and its click position."""
+    index = page.evaluate("""() => {
+      const lines = [...document.querySelectorAll('#graph line.hit')];
+      for (let i = 0; i < lines.length; i++) {
+        const el = lines[i];
+        if (el.querySelector('title').textContent.includes(' mentioned with ')) continue;
+        const x1 = +el.getAttribute('x1'), y1 = +el.getAttribute('y1');
+        const x2 = +el.getAttribute('x2'), y2 = +el.getAttribute('y2');
+        const box = document.querySelector('#graph').getBoundingClientRect();
+        for (const t of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+          const x = box.left + x1 + (x2 - x1) * t, y = box.top + y1 + (y2 - y1) * t;
+          if (document.elementFromPoint(x, y) === el) return i;
+        }
+      }
+      return -1;
+    }""")
+    assert index >= 0, "every typed relation line is covered by another line"
+    return index
+
+
 def _graph_titles(page: Page, selector: str) -> list[str]:
     return page.eval_on_selector_all(selector, "els => els.map(e => e.querySelector('title').textContent)")
 
@@ -136,7 +157,8 @@ def test_graph_circles_open_dossiers_and_lines_show_evidence(page: Page):
         "#graph line.hit", "els => els.map(e => [e.getAttribute('x1'), e.getAttribute('y1'),"
                            " e.getAttribute('x2'), e.getAttribute('y2')].join(','))")
     assert len(ends) == len(set(ends)), f"two lines in the same place: {ends}"
-    page.locator("#graph line.hit").nth(typed[0]).click()
+    # lines cross in a graph, so click a typed line at a point where it is the element on top, as an analyst would
+    page.locator("#graph line.hit").nth(_clickable_typed_line(page)).click()
     expect(page.locator("#evidence-panel")).to_be_visible(timeout=SLOW)
     expect(page.locator("#evidence-list")).not_to_be_empty()
 
