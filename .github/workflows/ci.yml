@@ -320,7 +320,10 @@ jobs:
         env:
           IBN_SINA_LLM_PROVIDER: ollama
           IBN_SINA_OLLAMA_MODEL: ${{ env.LOCAL_MODEL }}
-        run: ibn-sina eval --output local-ollama-eval-report.json
+        run: |
+          ibn-sina eval --output local-ollama-eval-report.json || status=$?
+          python -c "import json; [print('---', r['id'], repr(r['answer'][:300])) for r in json.load(open('local-ollama-eval-report.json'))['results'][:4]]"
+          exit ${status:-0}
       - name: Questions through the OpenAI-compatible client (the vLLM path), served by Ollama's /v1
         working-directory: .
         env:
