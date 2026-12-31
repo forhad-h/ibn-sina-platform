@@ -280,3 +280,29 @@ def test_generator_drops_uncited_and_out_of_range_claims(loaded_services):
     texts = {st.text for s in b.sections for st in s.statements}
     assert texts == {"Spoofing rose 38 percent."}
     assert b.verification.removed_uncited == 2 * len(b.sections)
+
+
+def test_a_section_the_model_fails_on_is_quoted_from_its_sources():
+    from ibn_sina.briefing.writers import ChatWriter
+    from ibn_sina.llm import Generation
+    from ibn_sina.llm.openai_compat import ModelCallError
+
+    class Flaky:
+        name = "local:flaky"
+        calls = 0
+
+        def complete(self, system, user):
+            Flaky.calls += 1
+            if Flaky.calls == 1:  # e.g. Ollama's "prediction aborted, token repeat limit reached"
+                raise ModelCallError("the model server answered 500: token repeat limit reached")
+            return Generation("Unrelated text without a citation.", self.name)
+
+    svc = build_services(memory_settings(), pdf=False, writer=ChatWriter(Flaky()))
+    try:
+        ingest_samples(svc)
+        b = svc.briefings.generator.generate(_request("Brief me on GNSS spoofing in the strait"))
+        assert "quoted from sources after model errors" in b.model_id
+        assert b.model_id.startswith("local:flaky")
+        assert b.verification.statements > 0  # the fallback section still says something, with citations
+    finally:
+        svc.close()

@@ -6,6 +6,7 @@ Nothing here needs a model: with the extractive writer the whole briefing is bui
 
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -24,12 +25,14 @@ from ibn_sina.briefing.models import (
     Verification,
 )
 from ibn_sina.briefing.templates import SectionSpec, Template, get_template
-from ibn_sina.briefing.writers import BriefingWriter, SectionTask, sentence_key
+from ibn_sina.briefing.writers import BriefingWriter, ExtractiveWriter, SectionTask, sentence_key
 from ibn_sina.llm import Generation
 from ibn_sina.models import Document, ScoredChunk, new_id
 from ibn_sina.rag.citations import _snippet
 from ibn_sina.retrieval import HybridRetriever
 from ibn_sina.store.base import Store
+
+log = logging.getLogger(__name__)
 
 GAP_TEXT = "The documents provided do not cover this."
 WEAK_SUPPORT = 0.5
@@ -90,6 +93,20 @@ class BriefingGenerator:
         get_template(request.template)
         self._check_documents(request.document_ids, _DocCache(self.store))
 
+    def _write(self, t: SectionTask) -> Generation:
+        """One section from the configured writer. If its model fails (a server error, a time-out, a model that
+        loops until the server stops it), that section is quoted from the passages instead, and says so, rather
+        than the whole briefing failing."""
+        try:
+            return self.writer.write_section(t)
+        except Exception as exc:  # noqa: BLE001 - any model failure falls back to quoting the sources
+            if isinstance(self.writer, ExtractiveWriter):
+                raise
+            log.warning("briefing section %r: %s failed (%s); quoting the sources instead",
+                        t.spec.title, self.writer.name, exc)
+            gen = ExtractiveWriter().write_section(t)
+            return Generation(gen.text, f"{gen.model_id} (fallback: {self.writer.name} failed)", gen.usage)
+
     def generate(self, request: BriefingRequest) -> Briefing:
         self.check_request(request)
         topic = request.topic.strip()
@@ -109,7 +126,7 @@ class BriefingGenerator:
         drafted: dict[str, _Drafted] = {}
         if self.writer.parallel:
             with ThreadPoolExecutor(max_workers=max(1, len(body))) as pool:
-                futures = {s.key: pool.submit(self.writer.write_section, task(s, evidence[s.key])) for s in body}
+                futures = {s.key: pool.submit(self._write, task(s, evidence[s.key])) for s in body}
                 for s in body:
                     drafted[s.key] = _Drafted(s, evidence[s.key], futures[s.key].result())
         elif hasattr(self.writer, "write_sections"):
@@ -119,14 +136,14 @@ class BriefingGenerator:
         else:
             used: set[str] = set()
             for s in body:
-                gen = self.writer.write_section(task(s, evidence[s.key], exclude=set(used)))
+                gen = self._write(task(s, evidence[s.key], exclude=set(used)))
                 drafted[s.key] = _Drafted(s, evidence[s.key], gen)
                 used |= {sentence_key(c.text) for c in split_claims(gen.text)}
 
         for s in summary:
             passages = self._summary_evidence(s, topic, doc_ids, evidence)
             drafts = {d.spec.title: d.generation.text for d in drafted.values()} if self.writer.parallel else {}
-            drafted[s.key] = _Drafted(s, passages, self.writer.write_section(task(s, passages, drafts=drafts)))
+            drafted[s.key] = _Drafted(s, passages, self._write(task(s, passages, drafts=drafts)))
 
         briefing = self._assemble(request, template, [drafted[s.key] for s in template.sections], evidence, docs)
         if not any(s.statements for s in briefing.sections):
@@ -214,7 +231,10 @@ class BriefingGenerator:
         _quote_cited_sentences(sources, sections, key_dates, evidence_text={
             p.chunk.id: p.chunk.content for d in drafted for p in d.passages})
         overall = cls.highest([request.classification or cls.DEFAULT, *(s.classification for s in sources)])
-        model_id = next((m for m in model_ids if m), getattr(self.writer, "name", ""))
+        fell_back = sum("(fallback:" in m for m in model_ids)
+        model_id = next((m for m in model_ids if m and "(fallback:" not in m), getattr(self.writer, "name", ""))
+        if fell_back:
+            model_id += f" ({fell_back} section{'s' if fell_back > 1 else ''} quoted from sources after model errors)"
         title = request.title or f"{_headline(request.topic)}: {template.name}"
         return Briefing(
             id=new_id(), title=title, topic=request.topic.strip(), template=template.key,

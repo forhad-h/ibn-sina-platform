@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from ibn_sina.models import ScoredChunk
 
 PROMPT_VERSION = "rag-qa-v1"
@@ -41,3 +43,30 @@ def format_context(passages: list[ScoredChunk]) -> str:
 
 def user_message(question: str, passages: list[ScoredChunk]) -> str:
     return f"Source passages:\n\n{format_context(passages)}\n\nQuestion: {question}"
+
+
+# Smaller local models answer correctly but often ignore the citation rule, and an answer with no citation is
+# withheld as ungrounded. Asking once more, with the rule as the last thing they read, usually fixes it.
+CITE_REMINDER = """Your answer had no citations, so it cannot be used. Answer the question again, exactly as \
+before, but put the number of the passage each sentence comes from in square brackets at the end of that \
+sentence, like this: "Reports are filed within 24 hours [2]." Use only the passage numbers above, and only for \
+what that passage actually says. If the passages do not contain the answer, reply only that the documents do not \
+cover the question, and cite nothing. Write nothing else: no preamble, no list of sources at the end."""
+
+
+# An answer that says the passages don't cover the question is right to cite nothing: asking it again for a
+# citation would push the model into answering anyway.
+_NO_COVERAGE = re.compile(
+    r"\b(?:do(?:es)? not (?:appear to )?(?:cover|contain|mention|include|address|provide|specify|state|say)"
+    r"|don'?t (?:cover|contain|mention|include|address|provide|specify|state|say)"
+    r"|no (?:information|mention|details?|answer)\b"
+    r"|not (?:covered|mentioned|addressed|stated|specified|available) (?:in|by) the (?:passages?|documents?|sources?)"
+    r"|cannot be answered|can'?t be answered|unable to answer)", re.I)
+
+
+def declines(text: str) -> bool:
+    return bool(_NO_COVERAGE.search(text or ""))
+
+
+def has_citation(text: str, passages: int) -> bool:
+    return any(1 <= int(n) <= passages for n in re.findall(r"\[\s*(\d+)\s*[,;\]]", text or ""))

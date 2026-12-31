@@ -15,7 +15,7 @@ import httpx
 
 from ibn_sina.llm import Generation
 from ibn_sina.models import ChatTurn, ScoredChunk
-from ibn_sina.rag.prompt import SYSTEM_PROMPT, user_message
+from ibn_sina.rag.prompt import CITE_REMINDER, SYSTEM_PROMPT, declines, has_citation, user_message
 
 
 class ModelCallError(RuntimeError):
@@ -78,7 +78,19 @@ class LocalLLM:
         messages += [{"role": t.role, "content": t.content} for t in history]
         messages.append({"role": "user", "content": user_message(question, passages)})
         out = self.client.chat(messages)
-        return Generation((out["message"].get("content") or "").strip(), self.name, _usage(out["usage"]))
+        text = (out["message"].get("content") or "").strip()
+        usage = _usage(out["usage"])
+        if text and not has_citation(text, len(passages)) and not declines(text):
+            messages += [{"role": "assistant", "content": text}, {"role": "user", "content": CITE_REMINDER}]
+            again = self.client.chat(messages)
+            retried = (again["message"].get("content") or "").strip()
+            for k, v in _usage(again["usage"]).items():
+                if isinstance(v, int):
+                    usage[k] = (usage.get(k) or 0) + v
+            # the model may also put it right by declining, which is a good answer with no citation
+            if has_citation(retried, len(passages)) or declines(retried):
+                text = retried
+        return Generation(text, self.name, usage)
 
 
 def local_client(settings: Any) -> OpenAICompatClient:
