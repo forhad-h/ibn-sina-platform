@@ -58,8 +58,9 @@ through the briefing writer. It found two things worth knowing about small model
   all, so every answer was withheld as ungrounded. Both clients now ask once more, with the citation rule as the
   last thing the model reads, and keep the second answer when it cites. A model that still doesn't cite is left
   as it is, so nothing is attributed to a passage the model didn't point at. An answer that says the passages
-  don't cover the question is never pressed for a citation: when it was, the model answered anyway, and
-  abstention accuracy halved.
+  don't cover the question is never pressed for a citation, and the reminder itself says to decline when the
+  passages don't hold the answer. Without that, a wrong uncited answer came back wrong and cited, and abstention
+  accuracy halved.
 * **They loop.** Ollama stopped a looping generation with a 500 ("token repeat limit reached"), and that one
   section failed the whole briefing. A section whose model call fails is now quoted from its sources instead, and
   the briefing's model id says how many sections fell back.
@@ -78,7 +79,11 @@ The job's scores with that model (27 questions, hash embeddings), which CI gates
 | | citation precision | fact recall | answer accuracy | abstention accuracy |
 |---|---|---|---|---|
 | before the citation retry | 1.00 (of none) | 0.96 | 0.00 | 1.00 |
-| with the retry | 0.70 to 0.72 | 0.84 to 0.88 | 0.48 to 0.52 | 1.00 |
+| with the retry | 0.70 to 0.75 | 0.84 to 0.92 | 0.36 to 0.52 | 1.00 |
+
+`answer_accuracy` needs every key fact and every citation right at once, and it swung between 0.36 and 0.52 across
+runs of the same model, so CI gates it at 0.30: the gate is there to catch citations disappearing, not to grade the
+model's writing.
 
 Retrieval scores 1.00 whatever the model. The briefing run is gated only on the parts that don't depend on the
 model's writing (every kept sentence cited, mean support, source precision): a 1.5B model covers few of the
