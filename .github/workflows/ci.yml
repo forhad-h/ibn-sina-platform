@@ -293,13 +293,18 @@ jobs:
     # called through Ibn Sina's native Ollama client and through the OpenAI-compatible client used for vLLM, and
     # scored on the same question and briefing sets as the offline baseline.
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60   # a 1.5B model on a CI processor, with a second pass when it forgets its citations
     defaults:
       run:
         working-directory: services/api
     env:
       IBN_SINA_EMBEDDINGS_PROVIDER: hash
       LOCAL_MODEL: qwen2.5:1.5b
+      # Gates a little under the measured scores. A 1.5B model is far smaller than this path's 70B, so these check
+      # that the path works and cites, not that the model writes well.
+      QA_GATES: >-
+        --min-retrieval-hit-rate 1.0 --min-retrieval-mrr 0.9 --min-citation-precision 0.6 --min-fact-recall 0.75
+        --min-answer-accuracy 0.4 --min-abstention-accuracy 1.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -321,7 +326,7 @@ jobs:
           IBN_SINA_LLM_PROVIDER: ollama
           IBN_SINA_OLLAMA_MODEL: ${{ env.LOCAL_MODEL }}
         run: |
-          ibn-sina eval --output local-ollama-eval-report.json || status=$?
+          ibn-sina eval --output local-ollama-eval-report.json $QA_GATES || status=$?
           python -c "import json; [print('---', r['id'], repr(r['answer'][:300])) for r in json.load(open('local-ollama-eval-report.json'))['results'][:4]]"
           exit ${status:-0}
       - name: Questions through the OpenAI-compatible client (the vLLM path), served by Ollama's /v1
@@ -331,7 +336,7 @@ jobs:
           IBN_SINA_VLLM_URL: http://localhost:11434/v1
           IBN_SINA_VLLM_MODEL: ${{ env.LOCAL_MODEL }}
           IBN_SINA_VLLM_MAX_TOKENS: "512"
-        run: ibn-sina eval --output local-vllm-eval-report.json
+        run: ibn-sina eval --output local-vllm-eval-report.json $QA_GATES
       - name: Briefings written by the local model
         working-directory: .
         env:
@@ -339,7 +344,9 @@ jobs:
           IBN_SINA_VLLM_URL: http://localhost:11434/v1
           IBN_SINA_VLLM_MODEL: ${{ env.LOCAL_MODEL }}
           IBN_SINA_VLLM_MAX_TOKENS: "512"
-        run: ibn-sina eval-briefings --output local-briefing-eval-report.json
+        run: >
+          ibn-sina eval-briefings --output local-briefing-eval-report.json
+          --min-citation-coverage 1.0 --min-mean-support 0.4 --min-source-precision 0.5
       - if: failure()
         run: docker logs ollama --tail 100 || true
       - if: always()

@@ -142,3 +142,25 @@ def test_a_model_that_never_cites_is_left_alone_so_the_answer_stays_ungrounded()
     gen = llm.answer("When?", _passages("one"), [])
     assert gen.text == "No markers at all." and len(calls) == 2  # asked twice, then left as it is
     assert resolve(gen.text, _passages("one"))[1] == []
+
+
+def test_an_answer_that_says_the_documents_do_not_cover_it_is_not_asked_to_cite():
+    """Asking again for a citation would push the model into answering a question it rightly declined."""
+    from ibn_sina.llm.extractive import NOT_FOUND
+    from ibn_sina.llm.openai_compat import LocalLLM, OpenAICompatClient
+    from ibn_sina.rag.prompt import declines
+
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append("x")
+        return httpx.Response(200, json={"choices": [{"message": {"content": NOT_FOUND}, "finish_reason": "stop"}],
+                                         "usage": {}})
+
+    http = httpx.Client(base_url="http://vllm/v1", transport=httpx.MockTransport(handler))
+    gen = LocalLLM(OpenAICompatClient("http://vllm/v1", "m", http=http)).answer("When?", _passages("one"), [])
+    assert gen.text == NOT_FOUND and len(calls) == 1  # asked once, not pressed for a citation
+    assert all(declines(t) for t in (NOT_FOUND, "The passages do not mention this.",
+                                     "There is no information about that in the documents.",
+                                     "This question cannot be answered from the sources."))
+    assert not declines("Reports are filed within 24 hours.")

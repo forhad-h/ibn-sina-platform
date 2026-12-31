@@ -15,7 +15,7 @@ import httpx
 
 from ibn_sina.llm import Generation
 from ibn_sina.models import ChatTurn, ScoredChunk
-from ibn_sina.rag.prompt import CITE_REMINDER, SYSTEM_PROMPT, has_citation, user_message
+from ibn_sina.rag.prompt import CITE_REMINDER, SYSTEM_PROMPT, declines, has_citation, user_message
 
 
 class ModelCallError(RuntimeError):
@@ -80,7 +80,7 @@ class LocalLLM:
         out = self.client.chat(messages)
         text = (out["message"].get("content") or "").strip()
         usage = _usage(out["usage"])
-        if text and not has_citation(text, len(passages)):
+        if text and not has_citation(text, len(passages)) and not declines(text):
             messages += [{"role": "assistant", "content": text}, {"role": "user", "content": CITE_REMINDER}]
             again = self.client.chat(messages)
             retried = (again["message"].get("content") or "").strip()

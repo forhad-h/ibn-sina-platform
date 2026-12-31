@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from ibn_sina.models import ScoredChunk
 
 PROMPT_VERSION = "rag-qa-v1"
@@ -51,7 +53,19 @@ sentence, like this: "Reports are filed within 24 hours [2]." Use only the passa
 Write nothing else: no preamble, no list of sources at the end."""
 
 
-def has_citation(text: str, passages: int) -> bool:
-    import re
+# An answer that says the passages don't cover the question is right to cite nothing: asking it again for a
+# citation would push the model into answering anyway.
+_NO_COVERAGE = re.compile(
+    r"\b(?:do(?:es)? not (?:appear to )?(?:cover|contain|mention|include|address|provide|specify|state|say)"
+    r"|don'?t (?:cover|contain|mention|include|address|provide|specify|state|say)"
+    r"|no (?:information|mention|details?|answer)\b"
+    r"|not (?:covered|mentioned|addressed|stated|specified|available) (?:in|by) the (?:passages?|documents?|sources?)"
+    r"|cannot be answered|can'?t be answered|unable to answer)", re.I)
 
+
+def declines(text: str) -> bool:
+    return bool(_NO_COVERAGE.search(text or ""))
+
+
+def has_citation(text: str, passages: int) -> bool:
     return any(1 <= int(n) <= passages for n in re.findall(r"\[\s*(\d+)\s*[,;\]]", text or ""))

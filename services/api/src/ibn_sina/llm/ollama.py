@@ -6,7 +6,7 @@ import httpx
 
 from ibn_sina.llm import Generation
 from ibn_sina.models import ChatTurn, ScoredChunk
-from ibn_sina.rag.prompt import CITE_REMINDER, SYSTEM_PROMPT, has_citation, user_message
+from ibn_sina.rag.prompt import CITE_REMINDER, SYSTEM_PROMPT, declines, has_citation, user_message
 
 
 class OllamaLLM:
@@ -24,7 +24,7 @@ class OllamaLLM:
         data = self._chat(messages)
         text = data["message"]["content"].strip()
         usage = _usage(data)
-        if text and not has_citation(text, len(passages)):
+        if text and not has_citation(text, len(passages)) and not declines(text):
             messages += [{"role": "assistant", "content": text}, {"role": "user", "content": CITE_REMINDER}]
             again = self._chat(messages)
             retried = again["message"]["content"].strip()
