@@ -305,7 +305,7 @@ def test_model_detectors_add_names_the_rules_miss():
     assert [(c.entity_type, c.text) for c in spans] == [("person", "Jonas Albrecht")]
 
 
-def test_wikidata_linker_links_only_a_single_fitting_match():
+def test_wikidata_linker_takes_the_best_ranked_candidate_of_the_right_kind():
     def handler(request):
         q = request.url.params["search"]
         results = {"Norway": [{"id": "Q20", "label": "Norway", "description": "country in northern Europe"}],
@@ -317,6 +317,25 @@ def test_wikidata_linker_links_only_a_single_fitting_match():
     assert linker.link(Entity("1", "Norway", "location")) == "Q20"
     assert linker.link(Entity("2", "Mercury", "organization")) is None
     assert linker.link(Entity("3", "IR-2026-017", "event")) is None  # events are not looked up
+
+
+def test_wikidata_linker_leaves_a_name_many_people_share_unlinked():
+    """Wikidata's ranking says which Springfield people mean; for a person's name it says nothing."""
+    def handler(request):
+        q = request.url.params["search"]
+        results = {
+            "Springfield": [{"id": "Q28515", "label": "Springfield", "description": "city in Illinois"},
+                            {"id": "Q54089", "label": "Springfield", "description": "city in Missouri"}],
+            "Anton Brask": [{"id": "Q1", "label": "Anton Brask", "description": "Danish politician"},
+                            {"id": "Q2", "label": "Anton Brask", "description": "Norwegian footballer"}],
+            "Ingrid Solheim": [{"id": "Q3", "label": "Ingrid Solheim", "description": "Norwegian diplomat"}],
+        }
+        return httpx.Response(200, json={"search": results.get(q, [])})
+
+    linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert linker.link(Entity("1", "Springfield", "location")) == "Q28515"  # the better-known one
+    assert linker.link(Entity("2", "Anton Brask", "person")) is None  # two people of that name
+    assert linker.link(Entity("3", "Ingrid Solheim", "person")) == "Q3"  # only one
 
 
 def test_model_spans_keep_corpus_types_and_skip_identifiers_and_generic_words():
@@ -339,3 +358,38 @@ def test_model_spans_keep_corpus_types_and_skip_identifiers_and_generic_words():
     assert ("person", "Kestrel Dawn") not in got and ("vessel", "Kestrel Dawn") in got
     names = {m.name for m in out.mentions}
     assert not names & {"IMO 9372212", "Vessels", "Coastal", "AIS", "engine failure"}
+
+
+def test_wikidata_linker_waits_and_tries_again_when_asked_to(monkeypatch):
+    """Wikidata answers 429 while it wants us to slow down; a name lookup should not be lost."""
+    import ibn_sina.entities.linker as linker_module
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("user-agent"))
+        if len(seen) < 3:
+            return httpx.Response(429, headers={"retry-after": "0"}, json={})
+        return httpx.Response(200, json={"search": [
+            {"id": "Q842", "label": "Oman", "description": "country in Western Asia"}]})
+
+    waits: list[float] = []
+    # time.sleep is the real module's, so monkeypatch puts it back: the suite has slept for real since
+    monkeypatch.setattr(linker_module.time, "sleep", waits.append)
+    linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert linker.link(Entity("1", "Oman", "location")) == "Q842"
+    assert len(seen) == 3 and waits == [0.0, 0.0]
+    assert "ibn-sina" in seen[0] and "github.com" in seen[0], "wikidata.org is told who is asking"
+
+
+def test_wikidata_linker_gives_up_after_the_last_try():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, json={})
+
+    linker = WikidataLinker(client=httpx.Client(transport=httpx.MockTransport(handler)), attempts=2, backoff=0)
+    with pytest.raises(httpx.HTTPStatusError):
+        linker.link(Entity("1", "Oman", "location"))
+    assert len(calls) == 2
