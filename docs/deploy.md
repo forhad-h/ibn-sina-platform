@@ -22,7 +22,10 @@ Set `IBN_SINA_ENVIRONMENT=production`. The API then refuses to start while any o
 * **Sign-in**: `IBN_SINA_AUTH=oidc` (people) or `token` (services only). Never `none`.
 * **Database**: `IBN_SINA_STORE=postgres` with its own password, not the one in `docker-compose.yml`.
 * **Briefing signatures**: `IBN_SINA_BRIEFING_SIGNING_KEY` pointing at your organisation's PKCS#12 certificate,
-  so recipients can verify briefings came from you (the development key is self-signed).
+  so recipients can verify briefings came from you (the development key is self-signed). Export it with its CA
+  chain (`openssl pkcs12 -export -inkey key.pem -in cert.pem -certfile chain.pem`): then a renewed certificate
+  from the same CA keeps older briefings verifying. After moving to a different CA, add the old root to a PEM
+  file named by `IBN_SINA_BRIEFING_TRUST_ROOTS`. `check-config` warns 30 days before the certificate expires.
 * **Identity provider**: not `localhost`; https, so logins and tokens travel encrypted.
 * **Prompt-injection screen** left on.
 * Warnings (start anyway): static API tokens for people, Claude without PII redaction, no model configured, no
