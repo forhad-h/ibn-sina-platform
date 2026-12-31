@@ -124,7 +124,7 @@ def _click_a_typed_relation(page: Page) -> str:
         try:
             page.locator("#graph line.hit").nth(i).click(timeout=5_000)
             return titles[i]
-        except playwright.sync_api.Error:
+        except playwright.Error:  # the module variable is playwright.sync_api itself
             continue
     raise AssertionError(f"none of the {len(typed)} typed relation lines could be clicked: {titles}")
 
