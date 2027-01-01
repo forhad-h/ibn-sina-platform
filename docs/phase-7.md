@@ -71,7 +71,9 @@ Every AI action and every change is recorded:
 
 * `ai.chat`, `ai.agent` (with tool calls and inputs);
 * `ai.briefing`, `ai.workflow.start`, `ai.workflow.analysis`, `workflow.review`;
-* every mutating request and every briefing download (`api.request`);
+* every analyst decision about the entity graph, by name rather than by URL: `entity.merge` (both names and the
+  reason), `entity.split`, `entity.link`, `entity.link_cleared`, `entity.decision_undone`;
+* every other mutating request and every briefing download (`api.request`);
 * every rejected sign-in and policy denial (`auth.denied`, `policy.denied`).
 
 Questions and answers are stored as SHA-256 digests. The log proves what was asked and answered without

@@ -149,14 +149,16 @@ def relation_evidence(request: Request, entity_id: str, other_id: str, type: str
 @router.post("/entities/{entity_id}/merge", response_model=EntityOut)
 async def merge_entities(request: Request, entity_id: str, body: MergeIn) -> EntityOut:
     """Record that two entities are the same; kept across rebuilds until the override is deleted."""
-    _entity_or_404(request, entity_id)
-    _entity_or_404(request, body.other_id)
+    one, other = _entity_or_404(request, entity_id), _entity_or_404(request, body.other_id)
     if entity_id == body.other_id:
         raise HTTPException(422, "an entity can't be merged with itself")
     try:
         merged = await run_in_threadpool(_svc(request).entities.merge, entity_id, body.other_id, body.note)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    _svc(request).audit.record("entity.merge", merged.canonical_name, "ok",
+                               {"names": [one.canonical_name, other.canonical_name], "type": one.entity_type,
+                                "entity_id": merged.id, "note": body.note})
     return EntityOut.of(merged)
 
 
@@ -168,6 +170,9 @@ async def split_entity(request: Request, entity_id: str, body: SplitIn) -> list[
         parts = await run_in_threadpool(_svc(request).entities.split, entity_id, body.names, body.note)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    _svc(request).audit.record("entity.split", ", ".join(body.names), "ok",
+                               {"names": body.names, "into": [e.canonical_name for e in parts],
+                                "entity_id": entity_id, "note": body.note})
     return [EntityOut.of(e) for e in parts]
 
 
@@ -179,6 +184,8 @@ async def set_wikidata_link(request: Request, entity_id: str, body: LinkIn) -> E
         ent = await run_in_threadpool(_svc(request).entities.set_link, entity_id, body.wikidata_id, body.note)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    _svc(request).audit.record("entity.link", ent.canonical_name, "ok",
+                               {"wikidata_id": ent.wikidata_id, "entity_id": ent.id, "note": body.note})
     return EntityOut.of(ent)
 
 
@@ -189,6 +196,8 @@ async def clear_wikidata_link(request: Request, entity_id: str) -> EntityOut:
     ent = await run_in_threadpool(_svc(request).entities.clear_link, entity_id)
     if ent is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "this entity's link was not set by an analyst")
+    _svc(request).audit.record("entity.link_cleared", ent.canonical_name, "ok",
+                               {"wikidata_id": ent.wikidata_id, "entity_id": ent.id})
     return EntityOut.of(ent)
 
 
@@ -201,8 +210,11 @@ def list_link_overrides(request: Request) -> list[LinkOut]:
 async def delete_link_override(request: Request, link_id: str) -> None:
     """Drop a correction, so the linker may look the name up again."""
     _check_uuid(link_id, "link")
+    gone = next((c for c in _svc(request).entities.link_overrides() if c.id == link_id), None)
     if not await run_in_threadpool(_svc(request).entities.delete_link_override, link_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "link correction not found")
+    _svc(request).audit.record("entity.link_cleared", gone.key if gone else link_id, "ok",
+                               {"was": gone.wikidata_id if gone else None, "link_id": link_id})
 
 
 @router.get("/entity-overrides", response_model=list[OverrideOut])
@@ -213,8 +225,11 @@ def list_overrides(request: Request) -> list[OverrideOut]:
 @router.delete("/entity-overrides/{override_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_override(request: Request, override_id: str) -> None:
     _check_uuid(override_id, "override")
+    gone = next((o for o in _svc(request).entities.overrides() if o.id == override_id), None)
     if not await run_in_threadpool(_svc(request).entities.delete_override, override_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "override not found")
+    _svc(request).audit.record("entity.decision_undone", f"{gone.key_a} / {gone.key_b}" if gone else override_id,
+                               "ok", {"decision": gone.decision if gone else None, "override_id": override_id})
 
 
 @router.get("/graph")

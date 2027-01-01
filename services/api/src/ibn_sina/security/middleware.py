@@ -15,7 +15,8 @@ from ibn_sina.security.policy import Policy
 
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 # Endpoints that write their own, richer audit record (ai.chat, ai.agent): no second api.request record.
-SELF_AUDITED = re.compile(r"/api/(chat|agent|agent/stream)/?")
+SELF_AUDITED = re.compile(r"/api/(chat|agent|agent/stream|entities/[^/]+/(merge|split|wikidata)"
+                          r"|entity-(overrides|links)/[^/]+)/?")
 
 
 class SecurityMiddleware:
