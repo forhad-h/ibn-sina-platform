@@ -733,6 +733,43 @@ jobs:
       - if: failure()
         run: docker compose -f docker-compose.yml -f deploy/compose.observability.yml logs --tail 100
 
+  image:
+    # The API image is built, scanned (no HIGH or CRITICAL with a fix available), its SBOM written, then pushed to
+    # a registry of the job's own on localhost, signed by digest and its SBOM attested with Sigstore's keyless
+    # signing, and verified as a deploy would. Keyless means a short-lived certificate for this workflow run
+    # (public Fulcio and Rekor), so there is no signing key to keep, no account and no real registry. The same
+    # scan and signing the haytham-platform and majid-platform builds run.
+    name: API image (scan, SBOM, signed and verified)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write  # keyless signing: a short-lived certificate for this workflow run
+    services:
+      registry:
+        image: registry:2
+        ports: ["5000:5000"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API image
+        run: docker build -f services/api/Dockerfile -t ibn-sina-api:ci .
+      - name: Scan the image and write its SBOM
+        run: scripts/image_scan.sh ibn-sina-api:ci
+      - uses: sigstore/cosign-installer@v3
+      - name: Push, sign, attest the SBOM and verify (registry on localhost)
+        # A pull request from a fork gets no signing identity; the scan above still runs.
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          REGISTRY: localhost:5000
+          TAG: ${{ github.sha }}
+        run: scripts/image_sign.sh ibn-sina-api:ci
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-sbom
+          path: .tmp/images/
+          if-no-files-found: ignore
+
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 30  # a hung download or cluster fails the job instead of holding it for six hours
