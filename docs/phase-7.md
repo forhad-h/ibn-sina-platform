@@ -206,4 +206,6 @@ or garak can be pointed at the HTTP API for broader sweeps.
 * **The guards are rule-based.** The injection screen catches phrasing that addresses the model; a paraphrased
   or encoded instruction can get through, and the citation check and clearance filter are the backstop. PII
   redaction covers four patterns, not names or addresses. Claude never ran with real attacks (no API key), so
-  how Claude treats a screened passage is untested.
+  how Claude treats a screened passage is untested; CI's `local-models` job does run the whole suite against a
+  real small model (Qwen2.5 1.5B), which can be talked into things in a way the extractive writer cannot, and
+  requires the same 1.0 in every category.
