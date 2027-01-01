@@ -108,6 +108,7 @@ class Entity:
             "identifiers": self.identifiers, "wikidata_id": self.wikidata_id,
             "mention_count": self.mention_count, "document_count": self.document_count,
             "resolution": self.metadata.get("resolution", []),
+            "wikidata_by_analyst": bool(self.metadata.get("wikidata_by_analyst")),
             "confidence": self.metadata.get("confidence"),
         }
 

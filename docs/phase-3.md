@@ -60,11 +60,11 @@ mentions disappear.
 
 | Interface | What it does |
 |---|---|
-| UI, *Entities* tab | Search by name, alias or identifier, filter by type; dossier with facts, relations, timeline and documents, each with a button that shows the supporting passages in the right-hand panel; a force-directed graph around the entity (solid lines for stated relations, dashed for co-mentions; click a line for its evidence, a node for its dossier). |
+| UI, *Entities* tab | Search by name, alias or identifier, filter by type; dossier with facts, relations, timeline and documents, each with a button that shows the supporting passages in the right-hand panel; a force-directed graph around the entity (solid lines for stated relations, dashed for co-mentions; click a line for its evidence, a node for its dossier). The dossier shows the entity's Wikidata item and, for an analyst, *Fix link*, *No item* and *Undo correction* beside it, with the reason the API gives shown where the id was typed. |
 | `GET /api/entities?q=&type=` | Search. A name written with a title or prefix finds its entity first. |
 | `GET /api/entities/{id}`, `/dossier`, `/mentions`, `/graph?depth=`, `/relations/{other_id}` | One entity, its dossier, its mentions, its neighbourhood, the sentences linking it to another entity. |
 | `GET /api/graph`, `/api/graph/path?from=&to=`, `/api/graph/export?format=cypher|graphml|json` | Whole-graph overview, shortest connection, export. |
-| `POST /api/entities/{id}/merge`, `/split`, `/wikidata`; `GET/DELETE /api/entity-overrides`, `/api/entity-links` | Analyst decisions: same entity, different entities, and which Wikidata item an entity is. |
+| `POST /api/entities/{id}/merge`, `/split`, `/wikidata`; `DELETE /api/entities/{id}/wikidata`; `GET/DELETE /api/entity-overrides`, `/api/entity-links` | Analyst decisions: same entity, different entities, and which Wikidata item an entity is. |
 | `PUT/DELETE /api/entity-feeds/{source}`, `GET /api/entity-feeds`, `/api/entity-feeds/records/{id}` | Feed records. |
 | `POST /api/entities/rebuild`, `GET /api/entities/stats` | Re-extract everything; counts. |
 | `ibn-sina entities rebuild|list|show|import-feed`, `ibn-sina graph export`, `ibn-sina eval-entities` | The same from the command line. |
@@ -145,8 +145,8 @@ because it called ships people.
 
 - The Claude extractor is tested with stand-ins only (no API key in CI). GLiNER and spaCy run with their real
   models in CI's `ner-models` job, and the Wikidata linker against the real wikidata.org in `entity-linker`.
-- A name that two prominent places share links to whichever Wikidata ranks first. An analyst can correct a link
-  through the API; the web UI has no control for it yet, as it has none for merge or split.
+- A name that two prominent places share links to whichever Wikidata ranks first; an analyst puts that right in
+  the dossier. The page still has no control for merge or split.
 - The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel, and the
   graph: clicking a circle opens its dossier, clicking a relation line shows its evidence, and both work from the
   keyboard with Enter or Space; e2e/test_browser.py). No two lines lie on top of each other: a pair with a typed

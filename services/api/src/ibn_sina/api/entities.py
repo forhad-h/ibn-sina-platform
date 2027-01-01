@@ -29,6 +29,7 @@ class EntityOut(BaseModel):
     document_count: int
     confidence: float | None = None
     resolution: list[dict[str, Any]] = []
+    wikidata_by_analyst: bool = False  # an analyst set this link (or said there is none), not the linker
 
     @classmethod
     def of(cls, e: Entity) -> EntityOut:
@@ -178,6 +179,16 @@ async def set_wikidata_link(request: Request, entity_id: str, body: LinkIn) -> E
         ent = await run_in_threadpool(_svc(request).entities.set_link, entity_id, body.wikidata_id, body.note)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    return EntityOut.of(ent)
+
+
+@router.delete("/entities/{entity_id}/wikidata", response_model=EntityOut)
+async def clear_wikidata_link(request: Request, entity_id: str) -> EntityOut:
+    """Drop this entity's correction, so the linker may look its name up again."""
+    _entity_or_404(request, entity_id)
+    ent = await run_in_threadpool(_svc(request).entities.clear_link, entity_id)
+    if ent is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "this entity's link was not set by an analyst")
     return EntityOut.of(ent)
 
 

@@ -197,6 +197,16 @@ class EntityService:
         self.resolve()
         return self._entity_of_key(_main_key(ent)) or self._entity(entity_id)
 
+    def clear_link(self, entity_id: str) -> Entity | None:
+        """Drop the correction on this entity, if it has one, and return it as it stands without it."""
+        ent = self._entity(entity_id)
+        keys = set(ent.metadata.get("keys") or []) | {_main_key(ent)}
+        mine = next((c for c in self.graph.list_link_overrides() if c.key in keys), None)
+        if mine is None:
+            return None
+        self.delete_link_override(mine.id)
+        return self._entity_of_key(_main_key(ent)) or self._entity(entity_id)
+
     def link_overrides(self) -> list[LinkOverride]:
         return self.graph.list_link_overrides()
 

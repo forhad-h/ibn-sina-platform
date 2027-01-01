@@ -111,6 +111,44 @@ def test_entity_search_opens_a_dossier_with_evidence(page: Page):
     expect(page.locator("#evidence-list")).not_to_be_empty()
 
 
+def test_an_analyst_fixes_a_wikidata_link_from_the_dossier(page: Page):
+    """Linking follows Wikidata's ranking, so an analyst has to be able to put a link right where they read it."""
+    page.click("#tab-ent")
+    page.fill("#ent-q", "Kestrel")
+    page.press("#ent-q", "Enter")
+    first = page.locator("#ent-list li").first
+    expect(first).to_contain_text("Kestrel", timeout=SLOW)
+    first.click()
+    row = page.locator("#wikidata-row")
+    expect(row).to_contain_text("Wikidata", timeout=SLOW)
+
+    page.click("#wikidata-fix")
+    page.fill("#wikidata-input", "Q842")
+    page.fill("#wikidata-note", "checked against the registry")
+    page.click("#wikidata-form button[type=submit]")
+    expect(page.locator("#wikidata-row")).to_contain_text("Link saved.", timeout=SLOW)
+    expect(page.locator("#wikidata-row")).to_contain_text("Q842")
+    expect(page.locator("#wikidata-row")).to_contain_text("set by an analyst")
+
+    page.click("#wikidata-undo")  # and an analyst can take their own correction back
+    expect(page.locator("#wikidata-row")).to_contain_text("Correction dropped.", timeout=SLOW)
+    expect(page.locator("#wikidata-row")).to_contain_text("no item")
+    expect(page.locator("#wikidata-undo")).to_have_count(0)
+
+
+def test_a_wikidata_id_the_page_refuses_is_reported_where_it_was_typed(page: Page):
+    page.click("#tab-ent")
+    page.fill("#ent-q", "Kestrel")
+    page.press("#ent-q", "Enter")
+    page.locator("#ent-list li").first.click()
+    expect(page.locator("#wikidata-row")).to_contain_text("Wikidata", timeout=SLOW)
+    page.click("#wikidata-fix")
+    page.fill("#wikidata-input", "842")  # not an item id
+    page.click("#wikidata-form button[type=submit]")
+    expect(page.locator("#wikidata-error")).to_contain_text("Q842", timeout=SLOW)
+    expect(page.locator("#wikidata-row")).not_to_contain_text("Link saved.")
+
+
 def _click_a_typed_relation(page: Page) -> str:
     """Click the first typed relation line the browser lets an analyst click, and return its label.
 
