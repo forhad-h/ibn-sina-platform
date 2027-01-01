@@ -318,16 +318,21 @@ async function finishLogin() {
 }
 $("#oidc-signin").addEventListener("click", () => startLogin());
 
+let permissions = [];  // what the signed-in user may do; empty with no sign-in, and auth "none" allows everything
+let authOff = false;
+const may = (permission) => authOff || permissions.includes(permission);
+
 async function refreshWho() {
   const h = await (await fetch("/api/health")).json();
+  authOff = h.auth === "none";
   const signedIn = !!sessionStorage.getItem("ibn-sina-token");
   const viaIdp = !!authCfg.oidc;
   $("#token-form").hidden = h.auth === "none" || signedIn || viaIdp; $("#token-form").style.display = $("#token-form").hidden ? "none" : "flex";
   $("#oidc-signin").hidden = !viaIdp || signedIn;
   $("#signout").hidden = !signedIn;
   if (h.auth === "none") { $("#who").textContent = ""; return; }
-  if (!signedIn) { $("#who").textContent = loginError || "Sign in to use Ibn Sina"; return; }
-  try { const me = await api("/api/whoami"); $("#who").textContent = `${me.user} · ${me.roles.join(", ") || "no roles"} · cleared ${me.clearance}`; }
+  if (!signedIn) { permissions = []; $("#who").textContent = loginError || "Sign in to use Ibn Sina"; return; }
+  try { const me = await api("/api/whoami"); permissions = me.permissions || []; $("#who").textContent = `${me.user} · ${me.roles.join(", ") || "no roles"} · cleared ${me.clearance}`; }
   catch (e) { if (!sessionStorage.getItem("ibn-sina-token")) return; $("#who").textContent = "Token rejected"; }
 }
 $("#token-form").addEventListener("submit", (e) => { e.preventDefault(); loginError = ""; sessionStorage.setItem("ibn-sina-token", $("#token").value.trim()); $("#token").value = ""; refreshWho().then(() => { newConversation(); loadDocs(); loadHistory(); }); });
@@ -814,6 +819,50 @@ function showEvidence(title, items) {
   }));
 }
 
+// The entity's Wikidata item, and for an analyst the controls to put it right. Linking follows Wikidata's own
+// ranking, which is right most of the time, so a name two places share can land on the wrong item.
+function wikidataRow(e) {
+  const row = el("div", { class: "row", id: "wikidata-row", style: "margin-top:14px" });
+  const shown = e.wikidata_id
+    ? el("span", {}, "Wikidata: ", el("a", { href: `https://www.wikidata.org/wiki/${e.wikidata_id}`, target: "_blank",
+                                             rel: "noopener noreferrer" }, e.wikidata_id))
+    : el("span", { class: "dim" }, "Wikidata: no item");
+  row.append(shown);
+  if (e.wikidata_by_analyst) row.append(el("span", { class: "dim" }, e.wikidata_id ? "(set by an analyst)" : "(an analyst says there is none)"));
+  if (!may("entities:write")) return row;
+
+  const done = (msg) => { openEntity(e.id).then(() => { const r = $("#wikidata-row"); if (r) r.append(el("span", { class: "dim" }, msg)); }); };
+  const fail = (err) => { const box = $("#wikidata-error"); if (box) box.textContent = err.message; };
+  const form = el("form", { class: "row", id: "wikidata-form", hidden: "", style: "width:100%", onsubmit: (ev) => {
+    ev.preventDefault();
+    const value = $("#wikidata-input").value.trim();
+    api(`/api/entities/${e.id}/wikidata`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ wikidata_id: value, note: $("#wikidata-note").value.trim() }) })
+      .then(() => done("Link saved.")).catch(fail);
+  } },
+    el("label", { for: "wikidata-input" }, "Item"),
+    el("input", { type: "text", id: "wikidata-input", placeholder: "Q842", size: "10", value: e.wikidata_id || "" }),
+    el("input", { type: "text", id: "wikidata-note", placeholder: "why (optional)", size: "24" }),
+    el("button", { type: "submit" }, "Save"),
+    el("button", { type: "button", id: "wikidata-none", onclick: () => {
+      api(`/api/entities/${e.id}/wikidata`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                              body: JSON.stringify({ wikidata_id: null, note: $("#wikidata-note").value.trim() }) })
+        .then(() => done("Recorded: no item.")).catch(fail);
+    } }, "No item"),
+    el("span", { class: "bad", id: "wikidata-error" }, ""));
+
+  row.append(el("button", { type: "button", id: "wikidata-fix", onclick: () => {
+    const f = $("#wikidata-form"); f.hidden = !f.hidden; if (!f.hidden) $("#wikidata-input").focus();
+  } }, e.wikidata_id ? "Fix link" : "Set link"));
+  if (e.wikidata_by_analyst) {
+    row.append(el("button", { type: "button", id: "wikidata-undo", onclick: () => {
+      api(`/api/entities/${e.id}/wikidata`, { method: "DELETE" }).then(() => done("Correction dropped.")).catch(fail);
+    } }, "Undo correction"));
+  }
+  row.append(form);
+  return row;
+}
+
 async function openEntity(id) {
   const box = $("#dossier"); box.hidden = false; box.dataset.id = id; box.replaceChildren(el("p", { class: "empty" }, "Loading…"));
   let d;
@@ -847,6 +896,7 @@ async function openEntity(id) {
     parts.push(el("table", { class: "facts" }, ...d.timeline.map((t) => el("tr", {}, el("td", {}, t.date), el("td", {}, t.sentence, " ",
       el("button", { class: "cite", type: "button", onclick: () => showEvidence(t.date, [t]) }, "src"))))));
   }
+  parts.push(wikidataRow(e));
   parts.push(el("h2", { style: "margin-top:14px" }, "Documents"));
   parts.push(el("ul", {}, ...d.documents.map((doc) => el("li", { class: "dim" }, `${doc.title} (${doc.mentions} mention${doc.mentions === 1 ? "" : "s"})`))));
   if ((e.resolution || []).length) parts.push(el("div", { class: "dim", style: "margin-top:8px" }, "Joined by: " + e.resolution.map((r) => `${r.rule.replace(/_/g, " ")} (${r.detail})`).join("; ")));

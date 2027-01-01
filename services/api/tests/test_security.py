@@ -333,3 +333,18 @@ def test_an_analyst_corrects_a_wikidata_link_and_a_viewer_cannot(client):
     assert client.delete(f"/api/entity-links/{listed[0]['id']}", headers=H("analyst-secret")).status_code == 204
     assert client.get("/api/entity-links", headers=H("analyst-secret")).json() == []
     assert client.delete(f"/api/entity-links/{listed[0]['id']}", headers=H("analyst-secret")).status_code == 404
+
+
+def test_an_analyst_clears_a_link_from_the_entity_and_the_page_is_told_who_set_it(client):
+    entity_id = client.get("/api/entities?limit=1", headers=H("analyst-secret")).json()["items"][0]["id"]
+    assert client.delete(f"/api/entities/{entity_id}/wikidata", headers=H("analyst-secret")).status_code == 404
+
+    set_it = client.post(f"/api/entities/{entity_id}/wikidata", json={"wikidata_id": "Q842"},
+                         headers=H("analyst-secret")).json()
+    assert set_it["wikidata_id"] == "Q842" and set_it["wikidata_by_analyst"] is True
+    assert client.delete(f"/api/entities/{entity_id}/wikidata", headers=H("viewer-unclass")).status_code == 403
+
+    cleared = client.delete(f"/api/entities/{entity_id}/wikidata", headers=H("analyst-secret"))
+    assert cleared.status_code == 200 and cleared.json()["wikidata_id"] is None
+    assert cleared.json()["wikidata_by_analyst"] is False
+    assert client.get("/api/entity-links", headers=H("analyst-secret")).json() == []
