@@ -65,6 +65,14 @@ never anything above it:
 
 Streaming answers and background workflows carry the caller's principal into their threads.
 
+## The image itself
+
+CI scans the API image (failing on any HIGH or CRITICAL vulnerability with a fix available), writes its
+CycloneDX SBOM, and signs the image by digest with Sigstore's keyless signing, attesting the SBOM, then verifies
+both as a deploy would and checks that an unsigned image and another repository's identity are refused
+(`scripts/image_scan.sh`, `scripts/image_sign.sh`, CI's `image` job). The haytham-platform and majid-platform
+builds do the same, so the three images are held to one standard. docs/deploy.md has the command a deploy runs.
+
 ## Audit log
 
 Every AI action and every change is recorded:

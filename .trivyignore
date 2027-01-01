@@ -1,0 +1,4 @@
+# Reviewed exceptions for the image scan (scripts/image_scan.sh). One line per
+# finding, each with why it is accepted and a date to look at it again. An empty
+# file is the good state: a finding with a fix available should be fixed, not
+# listed here.

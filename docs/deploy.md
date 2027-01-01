@@ -83,6 +83,26 @@ See docs/sign-in.md for how sign-in, clearance and token revocation work.
    API, Wikidata, a public identity provider, model server or Collector) and blocks connections to public
    addresses at runtime. Use your own certificates in Caddy (no ACME).
 
+### Checking the image you are about to run
+
+Every image CI builds is scanned, its parts listed in a CycloneDX SBOM, and signed by digest with Sigstore's
+keyless signing: a short-lived certificate minted for that workflow run through GitHub's OIDC, recorded in the
+public Fulcio and Rekor, so there is no signing key to keep. Before you run an image, check that it is the one
+this repository built:
+
+```
+cosign verify --certificate-identity-regexp '^https://github\.com/forhad-h/ibn-sina-platform/\.github/workflows/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com <registry>/ibn-sina-api@sha256:<digest>
+cosign verify-attestation --type cyclonedx --certificate-identity-regexp \
+  '^https://github\.com/forhad-h/ibn-sina-platform/\.github/workflows/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com <registry>/ibn-sina-api@sha256:<digest>
+```
+
+Verify the digest, never a tag: a tag can be moved to another image. `scripts/image_scan.sh` runs the same scan
+locally (it needs Docker), and fails on any HIGH or CRITICAL vulnerability a fixed package exists for. An
+air-gapped site should verify on the connected machine, before `docker save`, because Fulcio and Rekor are
+public services.
+
 ## Operating it
 
 * **Health**: `GET /api/health` (no sign-in) reports the version, environment, store, model, sign-in mode,
