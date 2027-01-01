@@ -68,6 +68,9 @@
   #entities { padding: 20px; overflow: auto; }
   #ent-list li { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 14px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
   #ent-list li:hover .n { text-decoration: underline; }
+  #decision-list li { padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 14px; display: flex; gap: 8px; align-items: baseline; }
+  #decision-list li small { color: var(--muted); }
+  #decision-list .undo { margin-left: auto; }
   #ent-list small, .dim { color: var(--muted); font-size: 12px; }
   .etype { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; color: #fff; text-transform: uppercase; letter-spacing: .03em; }
   .facts { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -189,6 +192,10 @@
       </form>
       <div class="status" id="ent-status"></div>
       <ul id="ent-list"></ul>
+    </div>
+    <div class="panel" id="decisions" hidden><h2>Analyst decisions</h2>
+      <div class="dim">Your corrections to what the extraction worked out. Undo puts an entity back the way the documents and the linker left it.</div>
+      <ul id="decision-list"></ul>
     </div>
     <div class="panel" id="dossier" hidden></div>
     <div class="panel"><h2 id="graph-title">Graph</h2>
@@ -849,7 +856,7 @@ function wikidataRow(e) {
                                               body: JSON.stringify({ wikidata_id: null, note: $("#wikidata-note").value.trim() }) })
         .then(() => done("Recorded: no item.")).catch(fail);
     } }, "No item"),
-    el("span", { class: "bad", id: "wikidata-error" }, ""));
+    el("span", { class: "bad", id: "wikidata-error", role: "status", "aria-live": "polite" }, ""));
 
   row.append(el("button", { type: "button", id: "wikidata-fix", onclick: () => {
     const f = $("#wikidata-form"); f.hidden = !f.hidden; if (!f.hidden) $("#wikidata-input").focus();
@@ -861,6 +868,76 @@ function wikidataRow(e) {
   }
   row.append(form);
   return row;
+}
+
+// Same entity, or two that were run together: the analyst's decisions, made where they read the dossier.
+function decisionRow(e) {
+  const row = el("div", { class: "row", id: "decide-row", style: "margin-top:10px" });
+  if (!may("entities:write")) return row;
+  const fail = (err) => { const box = $("#decide-error"); if (box) box.textContent = err.message; };
+
+  const found = el("span", { class: "row", id: "merge-found" });
+  const mergeForm = el("form", { class: "row", id: "merge-form", hidden: "", style: "width:100%", onsubmit: (ev) => {
+    ev.preventDefault();
+    const params = new URLSearchParams({ q: $("#merge-q").value.trim(), type: e.type, limit: "6" });
+    api(`/api/entities?${params}`).then((page) => {
+      const others = page.items.filter((x) => x.id !== e.id).slice(0, 5);
+      found.replaceChildren(...(others.length ? others.map((x) => el("button", { type: "button", class: "merge-pick",
+        onclick: () => api(`/api/entities/${e.id}/merge`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                                           body: JSON.stringify({ other_id: x.id }) })
+          .then((merged) => openEntity(merged.id)).catch(fail) }, `Same as ${x.name}`))
+        : [el("span", { class: "dim" }, "Nothing of this type matches.")]));
+    }).catch(fail);
+  } },
+    el("label", { for: "merge-q" }, "Same entity as"),
+    el("input", { type: "text", id: "merge-q", placeholder: "another name", size: "18" }),
+    el("button", { type: "submit" }, "Find"), found);
+
+  row.append(el("button", { type: "button", id: "merge-open", onclick: () => {
+    const f = $("#merge-form"); f.hidden = !f.hidden; if (!f.hidden) $("#merge-q").focus();
+  } }, "Same as another entity"));
+
+  if (e.aliases.length) {  // only an entity with more than one name has anything to split off
+    const names = [e.name, ...e.aliases];
+    const splitForm = el("form", { class: "row", id: "split-form", hidden: "", style: "width:100%", onsubmit: (ev) => {
+      ev.preventDefault();
+      const chosen = [...splitForm.querySelectorAll("input[type=checkbox]:checked")].map((b) => b.value);
+      api(`/api/entities/${e.id}/split`, { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify({ names: chosen }) })
+        .then((parts) => openEntity(parts[0].id)).catch(fail);
+    } }, el("span", { class: "dim" }, "Names that are a different entity:"),
+      ...names.map((n) => el("label", {}, el("input", { type: "checkbox", value: n, class: "split-name" }), " ", n)),
+      el("button", { type: "submit" }, "Split off"));
+    row.append(el("button", { type: "button", id: "split-open", onclick: () => {
+      const f = $("#split-form"); f.hidden = !f.hidden;
+    } }, "Not the same entity"));
+    row.append(mergeForm, splitForm);
+  } else {
+    row.append(mergeForm);
+  }
+  row.append(el("span", { class: "bad", id: "decide-error", role: "status", "aria-live": "polite" }, ""));
+  return row;
+}
+
+async function loadDecisions() {
+  const panel = $("#decisions"), list = $("#decision-list");
+  if (!may("entities:write")) { panel.hidden = true; return; }
+  const [overrides, links] = await Promise.all([api("/api/entity-overrides").catch(() => []),
+                                                api("/api/entity-links").catch(() => [])]);
+  const rows = [
+    ...overrides.map((o) => ({ id: o.id, path: "entity-overrides",
+                               text: o.decision === "same" ? `${o.key_a} is the same as ${o.key_b}`
+                                                           : `${o.key_a} is not ${o.key_b}`, note: o.note })),
+    ...links.map((c) => ({ id: c.id, path: "entity-links", note: c.note,
+                           text: c.wikidata_id ? `${c.key} is ${c.wikidata_id} on Wikidata` : `${c.key} has no Wikidata item` })),
+  ];
+  panel.hidden = false;
+  list.replaceChildren(...(rows.length ? rows.map((r) => el("li", { class: "decision" },
+    el("span", {}, r.text), r.note ? el("small", {}, r.note) : "",
+    el("button", { type: "button", class: "undo", onclick: () => api(`/api/${r.path}/${r.id}`, { method: "DELETE" })
+      .then(() => { loadDecisions(); const open = $("#dossier").dataset.id; if (open) openEntity(open); })
+      .catch((err) => { $("#decision-list").append(el("li", { class: "bad" }, err.message)); }) }, "Undo")))
+    : [el("li", { class: "empty" }, "None yet.")]));
 }
 
 async function openEntity(id) {
@@ -897,11 +974,13 @@ async function openEntity(id) {
       el("button", { class: "cite", type: "button", onclick: () => showEvidence(t.date, [t]) }, "src"))))));
   }
   parts.push(wikidataRow(e));
+  parts.push(decisionRow(e));
   parts.push(el("h2", { style: "margin-top:14px" }, "Documents"));
   parts.push(el("ul", {}, ...d.documents.map((doc) => el("li", { class: "dim" }, `${doc.title} (${doc.mentions} mention${doc.mentions === 1 ? "" : "s"})`))));
   if ((e.resolution || []).length) parts.push(el("div", { class: "dim", style: "margin-top:8px" }, "Joined by: " + e.resolution.map((r) => `${r.rule.replace(/_/g, " ")} (${r.detail})`).join("; ")));
   box.replaceChildren(...parts);
   showEvidence("Evidence", []);
+  loadDecisions().catch(() => {});
   loadGraph(id, e.name);
 }
 
