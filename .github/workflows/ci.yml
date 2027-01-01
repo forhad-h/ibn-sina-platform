@@ -373,6 +373,17 @@ jobs:
           IBN_SINA_VLLM_MAX_TOKENS: "512"
         run: >
           ibn-sina eval-briefings --output local-briefing-eval-report.json --min-citation-coverage 1.0
+      # The judge path with a real model: it grades the 16 hand-labelled answers, and we check it returns a usable
+      # verdict for nearly all of them. Agreement with the labels is printed, not gated: a 1.5B model is not a
+      # judge anyone should trust, and the gate for a judge worth using is --min-judge-agreement 0.9 on a large one.
+      - name: The judge path, graded by the local model
+        working-directory: .
+        env:
+          IBN_SINA_JUDGE_URL: http://localhost:11434/v1
+          IBN_SINA_JUDGE_MODEL: ${{ env.LOCAL_MODEL }}
+        run: >
+          ibn-sina eval-judged --judge local --on calibration
+          --output local-judge-report.json --min-graded 0.9
       - if: failure()
         run: docker logs ollama --tail 100 || true
       - if: always()

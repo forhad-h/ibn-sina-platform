@@ -29,7 +29,9 @@ plausible it sounds. Passages, questions and answers go through the same PII red
 * `--judge claude`: Claude with the grading policy and the verdict schema (structured output). Model:
   `IBN_SINA_JUDGE_MODEL`, default `IBN_SINA_ANTHROPIC_MODEL`.
 * `--judge local`: a model on your own server behind an OpenAI-compatible API (vLLM serving Llama 3.3 70B, for
-  example), kept inside the schema by guided decoding. `IBN_SINA_JUDGE_URL` / `IBN_SINA_JUDGE_MODEL`, defaulting to
+  example), kept inside the schema by guided decoding where the server has it. A server that refuses a JSON
+  schema is asked again without one and its answer is read leniently (fences and a sentence around the verdict
+  are fine), so Ollama and the like can serve the judge too. `IBN_SINA_JUDGE_URL` / `IBN_SINA_JUDGE_MODEL`, defaulting to
   the vLLM settings. This is the air-gapped option.
 * `--judge lexical`: a deterministic stand-in with no model. A claim counts as supported when a passage holds its
   numbers and most of its words. It misses paraphrase and conditions added in the passage's own words, and it
@@ -62,6 +64,10 @@ against the passages it cited (or everything retrieved, when it cited nothing). 
 
 * Every change: the lexical stand-in grades the calibration set (agreement ≥ 0.85), chat answers (faithfulness
   ≥ 0.85, citation support ≥ 0.95, correctness ≥ 0.8) and the research assistant's answers.
+* Every change, in the `local-models` job: Qwen2.5 1.5B on the CPU grades the calibration set, and at least 90%
+  of the answers must come back with a usable verdict (`--min-graded 0.9`), which is what proves the judge path
+  works against a real model. Its agreement with the labels is printed, not gated: a 1.5B model is not a judge
+  to trust.
 * When the repository has an `ANTHROPIC_API_KEY` secret: Claude grades the calibration set (agreement ≥ 0.9) and
   chat answers (faithfulness ≥ 0.9, citation support ≥ 0.9, relevance ≥ 0.85). The step is skipped without it.
 
