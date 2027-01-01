@@ -20,10 +20,13 @@ every change so the harness itself is tested. A judge is only trusted once it ag
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 METRICS = ("faithfulness", "citation_support", "relevance", "correctness")
 SCALE = {"full": 1.0, "partial": 0.5, "none": 0.0, "yes": 1.0, "no": 0.0}
@@ -153,25 +156,64 @@ class ClaudeJudge:
             raise JudgeError("the judge's verdict is not JSON") from exc
 
 
+def verdict_from(text: str) -> dict[str, Any]:
+    """The verdict object in what the judge wrote, which may be fenced or have a sentence around it.
+
+    Guided decoding returns the object alone, but not every OpenAI-compatible server has it, and a server
+    without it answers in whatever shape the model likes.
+    """
+    text = (text or "").strip()
+    if text.startswith("```"):  # ```json ... ```
+        text = re.sub(r"^```[a-zA-Z]*\n?", "", text)
+        text = re.sub(r"\n?```\s*$", "", text).strip()
+    try:
+        return _check(json.loads(text))
+    except json.JSONDecodeError:
+        pass
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        raise JudgeError("the judge's verdict is not JSON")
+    try:
+        return _check(json.loads(text[start:end + 1]))
+    except json.JSONDecodeError as exc:
+        raise JudgeError("the judge's verdict is not JSON") from exc
+
+
 class LocalJudge:
-    """A judge on an OpenAI-compatible server (vLLM), kept inside the schema by guided decoding."""
+    """A judge on an OpenAI-compatible server (vLLM), kept inside the schema by guided decoding where the server
+    has it. A server that refuses a JSON schema is asked again without one, and its answer is read leniently."""
 
     def __init__(self, client: Any) -> None:
         self._client = client
+        self._guided = True
         self.name = f"local:{client.model}"
 
     def grade(self, case: Case) -> dict[str, Any]:
         from ibn_sina.llm.openai_compat import ModelCallError
 
+        messages = [{"role": "system", "content": JUDGE_POLICY}, {"role": "user", "content": prompt(case)}]
         try:
-            out = self._client.chat([{"role": "system", "content": JUDGE_POLICY},
-                                     {"role": "user", "content": prompt(case)}],
-                                    schema=("answer_grade", VERDICT_SCHEMA), max_tokens=4000)
-            return _check(json.loads(out["message"].get("content") or ""))
+            out = self._ask(messages)
         except ModelCallError as exc:
-            raise JudgeError(str(exc)) from exc
-        except json.JSONDecodeError as exc:
-            raise JudgeError("the judge's verdict is not JSON") from exc
+            if not (self._guided and _refuses_schema(exc)):
+                raise JudgeError(str(exc)) from exc
+            log.warning("the judge's server does not take a JSON schema (%s); asking without one", exc)
+            self._guided = False
+            try:
+                out = self._ask(messages)
+            except ModelCallError as retry:
+                raise JudgeError(str(retry)) from retry
+        return verdict_from(out["message"].get("content") or "")
+
+    def _ask(self, messages: list[dict[str, str]]) -> dict[str, Any]:
+        schema = ("answer_grade", VERDICT_SCHEMA) if self._guided else None
+        return self._client.chat(messages, schema=schema, max_tokens=4000)
+
+
+def _refuses_schema(exc: Exception) -> bool:
+    """A server that has no guided decoding says so with a 400 naming the field."""
+    text = str(exc).lower()
+    return "response_format" in text or "json_schema" in text or "guided" in text
 
 
 _WORD = re.compile(r"[a-z0-9][a-z0-9,.\-/]*[a-z0-9]|[a-z0-9]")

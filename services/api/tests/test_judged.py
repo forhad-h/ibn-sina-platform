@@ -164,3 +164,35 @@ def test_cli_gates_on_agreement(tmp_path, monkeypatch):
                  "--min-judge-agreement", "0.8"]) == 0
     assert json.loads(out.read_text())["judge"] == "lexical"
     assert main(["eval-judged", "--judge", "lexical", "--on", "calibration", "--min-judge-agreement", "0.99"]) == 1
+
+
+def test_local_judge_asks_again_without_a_schema_when_the_server_has_no_guided_decoding():
+    """Ollama and other OpenAI-compatible servers may refuse response_format; the grading must go on."""
+    bodies = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "response_format" in body:
+            return httpx.Response(400, json={"error": {"message": "response_format is not supported"}})
+        verdict = {"claims": [], "citations": [], "relevance": "full", "correct": "yes", "notes": ""}
+        return httpx.Response(200, json={"choices": [{"message": {  # fenced, as a model left to itself answers
+            "content": f"Here is my grade:\n```json\n{json.dumps(verdict)}\n```"}, "finish_reason": "stop"}]})
+
+    client = OpenAICompatClient("http://judge/v1", "qwen2.5:1.5b", label="judge",
+                                http=httpx.Client(base_url="http://judge/v1", transport=httpx.MockTransport(handler)))
+    judge = LocalJudge(client)
+    report = grade_cases(judge, [Case("a", "q?", "fine", {}), Case("b", "q?", "also fine", {})], "t")
+    assert report.metrics["graded"] == 1.0 and not report.errors
+    assert [("response_format" in b) for b in bodies] == [True, False, False], "it asks with a schema only once"
+
+
+def test_a_verdict_with_prose_around_it_is_read_and_nonsense_is_not():
+    from ibn_sina.eval.judged import JudgeError, verdict_from
+
+    verdict = {"claims": [], "citations": [], "relevance": "none", "correct": "no", "notes": ""}
+    assert verdict_from(f"I think:\n{json.dumps(verdict)}\nThat is my grade.")["correct"] == "no"
+    assert verdict_from(f"```\n{json.dumps(verdict)}\n```")["relevance"] == "none"
+    for bad in ("no json here", "{}", '{"claims": [], "citations": [], "relevance": "maybe", "correct": "no"}'):
+        with pytest.raises(JudgeError):
+            verdict_from(bad)
