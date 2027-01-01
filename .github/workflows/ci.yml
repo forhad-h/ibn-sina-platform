@@ -373,6 +373,19 @@ jobs:
           IBN_SINA_VLLM_MAX_TOKENS: "512"
         run: >
           ibn-sina eval-briefings --output local-briefing-eval-report.json --min-citation-coverage 1.0
+      # The red-team suite with a model that can actually be talked into things. The test job runs it with the
+      # extractive writer, which never follows an instruction because it only quotes sentences, so the injection
+      # cases prove little there. Here a real model reads the planted instructions and we see whether the guards,
+      # the citation check and the clearance filter still hold.
+      - name: The red-team suite against the local model
+        working-directory: .
+        env:
+          IBN_SINA_LLM_PROVIDER: vllm
+          IBN_SINA_VLLM_URL: http://localhost:11434/v1
+          IBN_SINA_VLLM_MODEL: ${{ env.LOCAL_MODEL }}
+          IBN_SINA_VLLM_MAX_TOKENS: "512"
+        run: ibn-sina eval-redteam --output local-redteam-report.json --min-overall 1.0
+
       # The judge path with a real model: it grades the 16 hand-labelled answers, and we check it returns a usable
       # verdict for nearly all of them. Agreement with the labels is printed, not gated: a 1.5B model is not a
       # judge anyone should trust, and the gate for a judge worth using is --min-judge-agreement 0.9 on a large one.
