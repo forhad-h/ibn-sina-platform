@@ -348,3 +348,31 @@ def test_an_analyst_clears_a_link_from_the_entity_and_the_page_is_told_who_set_i
     assert cleared.status_code == 200 and cleared.json()["wikidata_id"] is None
     assert cleared.json()["wikidata_by_analyst"] is False
     assert client.get("/api/entity-links", headers=H("analyst-secret")).json() == []
+
+
+def test_the_audit_log_says_which_entities_an_analyst_decided_about(client):
+    """An auditor should be able to see who joined two entities and why, not just that a request was made."""
+    page = client.get("/api/entities?type=person&limit=2", headers=H("analyst-secret")).json()
+    one, other = page["items"][0], page["items"][1]
+
+    client.post(f"/api/entities/{one['id']}/merge", json={"other_id": other["id"], "note": "same officer"},
+                headers=H("analyst-secret"))
+    client.post(f"/api/entities/{one['id']}/wikidata", json={"wikidata_id": "Q842", "note": "registry"},
+                headers=H("analyst-secret"))
+    client.delete(f"/api/entities/{one['id']}/wikidata", headers=H("analyst-secret"))
+
+    records = {r["action"]: r for r in client.get("/api/audit", headers=H("auditor")).json()}
+    merge = records["entity.merge"]
+    assert merge["actor"]["user"] == "ana" and merge["details"]["note"] == "same officer"
+    assert set(merge["details"]["names"]) == {one["name"], other["name"]}
+    link = records["entity.link"]
+    assert link["details"]["wikidata_id"] == "Q842" and link["target"]
+    assert records["entity.link_cleared"]["details"]["wikidata_id"] is None
+    # the generic record is not written as well, so one decision is one line in the log
+    paths = [r["target"] for r in client.get("/api/audit", headers=H("auditor")).json() if r["action"] == "api.request"]
+    assert not any("wikidata" in (p or "") or "merge" in (p or "") for p in paths)
+
+    overrides = client.get("/api/entity-overrides", headers=H("analyst-secret")).json()
+    client.delete(f"/api/entity-overrides/{overrides[0]['id']}", headers=H("analyst-secret"))
+    undone = {r["action"]: r for r in client.get("/api/audit", headers=H("auditor")).json()}["entity.decision_undone"]
+    assert undone["details"]["decision"] == "same"

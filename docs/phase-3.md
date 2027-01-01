@@ -64,7 +64,7 @@ mentions disappear.
 | `GET /api/entities?q=&type=` | Search. A name written with a title or prefix finds its entity first. |
 | `GET /api/entities/{id}`, `/dossier`, `/mentions`, `/graph?depth=`, `/relations/{other_id}` | One entity, its dossier, its mentions, its neighbourhood, the sentences linking it to another entity. |
 | `GET /api/graph`, `/api/graph/path?from=&to=`, `/api/graph/export?format=cypher|graphml|json` | Whole-graph overview, shortest connection, export. |
-| `POST /api/entities/{id}/merge`, `/split`, `/wikidata`; `DELETE /api/entities/{id}/wikidata`; `GET/DELETE /api/entity-overrides`, `/api/entity-links` | Analyst decisions: same entity, different entities, and which Wikidata item an entity is. |
+| `POST /api/entities/{id}/merge`, `/split`, `/wikidata`; `DELETE /api/entities/{id}/wikidata`; `GET/DELETE /api/entity-overrides`, `/api/entity-links` | Analyst decisions: same entity, different entities, and which Wikidata item an entity is. Each one is written to the audit log by name (`entity.merge`, `entity.split`, `entity.link`, `entity.link_cleared`, `entity.decision_undone`), with the reason the analyst gave. |
 | `PUT/DELETE /api/entity-feeds/{source}`, `GET /api/entity-feeds`, `/api/entity-feeds/records/{id}` | Feed records. |
 | `POST /api/entities/rebuild`, `GET /api/entities/stats` | Re-extract everything; counts. |
 | `ibn-sina entities rebuild|list|show|import-feed`, `ibn-sina graph export`, `ibn-sina eval-entities` | The same from the command line. |
