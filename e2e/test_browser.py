@@ -149,6 +149,54 @@ def test_a_wikidata_id_the_page_refuses_is_reported_where_it_was_typed(page: Pag
     expect(page.locator("#wikidata-row")).not_to_contain_text("Link saved.")
 
 
+def _open_entity(page: Page, query: str) -> None:
+    page.click("#tab-ent")
+    page.fill("#ent-q", query)
+    page.press("#ent-q", "Enter")
+    first = page.locator("#ent-list li").first
+    expect(first).to_contain_text(query.split()[0], timeout=SLOW)
+    first.click()
+    expect(page.locator("#dossier")).to_contain_text(query.split()[0], timeout=SLOW)
+
+
+def test_an_analyst_runs_two_entities_together_and_undoes_it(page: Page):
+    """Two people who share a surname are kept apart by the resolver; joining them is the analyst's call."""
+    _open_entity(page, "Anton Brask")
+    page.click("#merge-open")
+    page.fill("#merge-q", "Anna Brask")
+    page.click("#merge-form button[type=submit]")
+    pick = page.locator("#merge-found button.merge-pick").first
+    expect(pick).to_contain_text("Anna Brask", timeout=SLOW)
+    pick.click()
+    dossier = page.locator("#dossier")
+    expect(dossier).to_contain_text("Anna Brask", timeout=SLOW)
+    expect(dossier).to_contain_text("Also:")
+
+    decisions = page.locator("#decision-list")
+    expect(decisions).to_contain_text("is the same as", timeout=SLOW)
+
+    # and splits them again, which is how a wrong merge is put right
+    page.click("#split-open")
+    page.locator("#split-form input.split-name[value='Anna Brask']").check()
+    page.click("#split-form button[type=submit]")
+    expect(decisions).to_contain_text("is not", timeout=SLOW)
+
+    _undo_every_decision(page)
+    _open_entity(page, "Anton Brask")
+    expect(page.locator("#dossier")).not_to_contain_text("Anna Brask")
+
+
+def _undo_every_decision(page: Page) -> None:
+    """Leave the graph as the documents left it, so the decisions don't follow the next test."""
+    undo = page.locator("#decision-list button.undo")
+    for _ in range(12):
+        if undo.count() == 0:
+            return
+        undo.first.click()
+        page.wait_for_timeout(300)
+    raise AssertionError("analyst decisions are still listed after twelve undos")
+
+
 def _click_a_typed_relation(page: Page) -> str:
     """Click the first typed relation line the browser lets an analyst click, and return its label.
 
