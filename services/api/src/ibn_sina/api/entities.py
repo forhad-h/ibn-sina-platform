@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from ibn_sina.api.routes import _check_uuid, _svc
 from ibn_sina.entities.export import FORMATS, export
 from ibn_sina.entities.feeds import FeedError
-from ibn_sina.entities.models import ENTITY_TYPES, Entity, Override
+from ibn_sina.entities.models import ENTITY_TYPES, Entity, LinkOverride, Override
 from ibn_sina.entities.service import EntityNotFound
 
 router = APIRouter(prefix="/api")
@@ -48,6 +48,22 @@ class MergeIn(BaseModel):
 class SplitIn(BaseModel):
     names: list[str] = Field(min_length=1)
     note: str = Field(default="", max_length=500)
+
+
+class LinkIn(BaseModel):
+    wikidata_id: str | None = Field(default=None, max_length=32, description="like Q842; null for no item")
+    note: str = Field(default="", max_length=500)
+
+
+class LinkOut(BaseModel):
+    id: str
+    key: str
+    wikidata_id: str | None
+    note: str
+
+    @classmethod
+    def of(cls, link: LinkOverride) -> LinkOut:
+        return cls(id=link.id, key=link.key, wikidata_id=link.wikidata_id, note=link.note)
 
 
 class OverrideOut(BaseModel):
@@ -152,6 +168,30 @@ async def split_entity(request: Request, entity_id: str, body: SplitIn) -> list[
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return [EntityOut.of(e) for e in parts]
+
+
+@router.post("/entities/{entity_id}/wikidata", response_model=EntityOut)
+async def set_wikidata_link(request: Request, entity_id: str, body: LinkIn) -> EntityOut:
+    """Correct which Wikidata item this entity is, or record that it is none of them (null)."""
+    _entity_or_404(request, entity_id)
+    try:
+        ent = await run_in_threadpool(_svc(request).entities.set_link, entity_id, body.wikidata_id, body.note)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return EntityOut.of(ent)
+
+
+@router.get("/entity-links", response_model=list[LinkOut])
+def list_link_overrides(request: Request) -> list[LinkOut]:
+    return [LinkOut.of(link) for link in _svc(request).entities.link_overrides()]
+
+
+@router.delete("/entity-links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_link_override(request: Request, link_id: str) -> None:
+    """Drop a correction, so the linker may look the name up again."""
+    _check_uuid(link_id, "link")
+    if not await run_in_threadpool(_svc(request).entities.delete_link_override, link_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "link correction not found")
 
 
 @router.get("/entity-overrides", response_model=list[OverrideOut])

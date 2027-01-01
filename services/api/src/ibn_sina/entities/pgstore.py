@@ -13,7 +13,16 @@ from typing import Any
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from ibn_sina.entities.models import CO_MENTION, Edge, Entity, FeedRecord, Mention, Override, RelationEvidence
+from ibn_sina.entities.models import (
+    CO_MENTION,
+    Edge,
+    Entity,
+    FeedRecord,
+    LinkOverride,
+    Mention,
+    Override,
+    RelationEvidence,
+)
 from ibn_sina.entities.normalize import fold
 from ibn_sina.entities.store import aggregate_edges
 
@@ -284,6 +293,24 @@ class PgGraphStore:
         with self._pool.connection() as conn:
             return conn.execute("DELETE FROM entity_overrides WHERE id = %s", (override_id,)).rowcount > 0
 
+    def list_link_overrides(self) -> list[LinkOverride]:
+        with self._pool.connection() as conn:
+            rows = conn.execute("SELECT id::text, key, wikidata_id, note, created_at FROM entity_links "
+                                "ORDER BY created_at").fetchall()
+        return [LinkOverride(r["id"], r["key"], r["wikidata_id"], r["note"] or "", r["created_at"]) for r in rows]
+
+    def set_link_override(self, link: LinkOverride) -> LinkOverride:
+        with self._pool.connection() as conn, conn.transaction():
+            conn.execute("DELETE FROM entity_links WHERE key = %s", (link.key,))  # one decision per name
+            conn.execute("INSERT INTO entity_links (id, key, wikidata_id, note, created_at) "
+                         "VALUES (%s,%s,%s,%s,%s)",
+                         (link.id, link.key, link.wikidata_id, link.note, link.created_at))
+        return link
+
+    def delete_link_override(self, link_id: str) -> bool:
+        with self._pool.connection() as conn:
+            return conn.execute("DELETE FROM entity_links WHERE id = %s", (link_id,)).rowcount > 0
+
     def stats(self) -> dict[str, Any]:
         with self._pool.connection() as conn:
             by_type = {r["entity_type"]: r["n"] for r in conn.execute(
@@ -293,7 +320,8 @@ class PgGraphStore:
                 "(SELECT count(*) FROM entity_relation_evidence WHERE relation_type <> %s) AS typed, "
                 "(SELECT count(*) FROM entity_relation_evidence WHERE relation_type = %s) AS co, "
                 "(SELECT count(DISTINCT source) FROM entity_feed_records) AS feeds, "
-                "(SELECT count(*) FROM entity_overrides) AS overrides", (CO_MENTION, CO_MENTION)).fetchone()
+                "(SELECT count(*) FROM entity_overrides) AS overrides, "
+                "(SELECT count(*) FROM entity_links) AS link_overrides", (CO_MENTION, CO_MENTION)).fetchone()
         return {"entities": sum(by_type.values()), "by_type": by_type, "mentions": r["mentions"],
                 "relation_evidence": r["typed"], "co_mentions": r["co"], "feeds": r["feeds"],
-                "overrides": r["overrides"]}
+                "overrides": r["overrides"], "link_overrides": r["link_overrides"]}

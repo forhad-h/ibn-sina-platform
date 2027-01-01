@@ -128,6 +128,12 @@ def test_entity_graph_in_postgres(pg):
     assert len(ent.overrides()) == 1
     ent.delete_override(ent.overrides()[0].id)
     assert ent.search("Anna Brask")[0][0].id != ent.search("Anton Brask")[0][0].id
+    ent.set_link(first_id, "Q842", "checked against the registry")
+    ent.rebuild()
+    assert ent.search("Kestrel Dawn")[0][0].wikidata_id == "Q842"  # the correction is in Postgres
+    assert len(ent.link_overrides()) == 1
+    ent.delete_link_override(ent.link_overrides()[0].id)
+    assert ent.search("Kestrel Dawn")[0][0].wikidata_id is None
     ent.import_feed("registry", [{"id": "R-1", "type": "vessel", "name": "KESTREL DAWN",
                                   "identifiers": {"imo": "9481738"}, "attributes": {"flag": "Kelmara"}}])
     d = ent.dossier(first_id, summary=False)

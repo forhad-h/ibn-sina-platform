@@ -215,6 +215,15 @@ CREATE TABLE IF NOT EXISTS entity_overrides (
   UNIQUE (key_a, key_b)
 );
 
+-- An analyst's correction of an entity's Wikidata item, or that it has none (wikidata_id NULL).
+CREATE TABLE IF NOT EXISTS entity_links (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  key TEXT NOT NULL UNIQUE,
+  wikidata_id TEXT,
+  note TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 CREATE OR REPLACE VIEW entity_relations AS
 SELECT s.entity_id AS source_entity_id, o.entity_id AS target_entity_id, r.relation_type,
        count(*) AS evidence_count, max(r.confidence) AS max_confidence,

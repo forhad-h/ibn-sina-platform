@@ -314,3 +314,22 @@ def test_concurrent_audit_appends_keep_one_valid_chain():
     assert sorted(r["seq"] for r in recs) == list(range(1, 201))  # every caller got its own committed record
     assert log.verify() == {"ok": True, "records": 200, "head": log.records()[-1]["hash"], "format": FORMAT,
                             "earlier_format_records": 0}
+
+
+def test_an_analyst_corrects_a_wikidata_link_and_a_viewer_cannot(client):
+    entity_id = client.get("/api/entities?limit=1", headers=H("analyst-secret")).json()["items"][0]["id"]
+
+    assert client.post(f"/api/entities/{entity_id}/wikidata", json={"wikidata_id": "nope"},
+                       headers=H("analyst-secret")).status_code == 422
+    set_it = client.post(f"/api/entities/{entity_id}/wikidata", json={"wikidata_id": "Q842", "note": "checked"},
+                         headers=H("analyst-secret"))
+    assert set_it.status_code == 200 and set_it.json()["wikidata_id"] == "Q842"
+
+    listed = client.get("/api/entity-links", headers=H("analyst-secret")).json()
+    assert [(c["wikidata_id"], c["note"]) for c in listed] == [("Q842", "checked")]
+    assert client.post(f"/api/entities/{entity_id}/wikidata", json={"wikidata_id": "Q1"},
+                       headers=H("viewer-unclass")).status_code == 403  # a viewer may look, not decide
+
+    assert client.delete(f"/api/entity-links/{listed[0]['id']}", headers=H("analyst-secret")).status_code == 204
+    assert client.get("/api/entity-links", headers=H("analyst-secret")).json() == []
+    assert client.delete(f"/api/entity-links/{listed[0]['id']}", headers=H("analyst-secret")).status_code == 404
