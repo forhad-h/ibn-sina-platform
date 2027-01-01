@@ -28,6 +28,7 @@ from ibn_sina.entities.models import (
     RELATION_LABELS,
     Edge,
     Entity,
+    LinkOverride,
     Mention,
     Override,
 )
@@ -54,6 +55,7 @@ class EntityService:
         self.store, self.graph, self.extractor, self.llm = store, graph, extractor, llm
         self.resolver = resolver or Resolver()
         self.linker = linker
+        self._dropped_links: set[str] = set()
         self.backfill_limit = backfill_limit
         self._names: dict[str, list[tuple[str, str]]] | None = None  # folded name -> [(entity id, type)]
         self._keys: dict[str, str] = {}  # normalised name key -> entity id
@@ -148,12 +150,64 @@ class EntityService:
                 old = existing.get(e.id)
                 if old is not None and old.metadata.get("wikidata_checked"):
                     e.metadata["wikidata_checked"] = True
+            self._apply_link_corrections(entities)
             if self.linker is not None:
                 self._link(entities)
             self.graph.apply_resolution(entities, assignment)
         with self._cache_lock:
             self._names = None
         return entities
+
+    def _apply_link_corrections(self, entities: list[Entity]) -> None:
+        """An analyst's decision about an entity's Wikidata item, applied before and instead of the linker."""
+        corrections = {c.key: c for c in self.graph.list_link_overrides()}
+        dropped, self._dropped_links = self._dropped_links, set()
+        if not corrections and not dropped:
+            return
+        for e in entities:
+            keys = set(e.metadata.get("keys") or []) | {_main_key(e)}
+            found = [corrections[k] for k in sorted(keys) if k in corrections]
+            if not found:
+                if keys & dropped:  # the correction is gone, so the entity goes back to having no link
+                    e.wikidata_id = None
+                    e.identifiers.pop("wikidata", None)
+                    e.metadata.pop("wikidata_checked", None)
+                    e.metadata.pop("wikidata_by_analyst", None)
+                continue
+            qid = found[0].wikidata_id
+            e.wikidata_id = qid
+            e.metadata["wikidata_checked"] = True  # the analyst has decided; the linker does not look again
+            e.metadata["wikidata_by_analyst"] = True
+            ids = [q for q in e.identifiers.get("wikidata", []) if q == qid]
+            if qid and not ids:
+                ids = [qid]
+            if ids:
+                e.identifiers["wikidata"] = ids
+            else:
+                e.identifiers.pop("wikidata", None)
+
+    def set_link(self, entity_id: str, wikidata_id: str | None, note: str = "") -> Entity:
+        """Correct which Wikidata item an entity is, or record that it is none of them (``None``)."""
+        ent = self._entity(entity_id)
+        if wikidata_id is not None:
+            wikidata_id = wikidata_id.strip()
+            if not re.fullmatch(r"Q[1-9][0-9]*", wikidata_id):
+                raise ValueError("a Wikidata item id looks like Q842")
+        self.graph.set_link_override(LinkOverride(new_id(), _main_key(ent), wikidata_id, note))
+        self.resolve()
+        return self._entity_of_key(_main_key(ent)) or self._entity(entity_id)
+
+    def link_overrides(self) -> list[LinkOverride]:
+        return self.graph.list_link_overrides()
+
+    def delete_link_override(self, link_id: str) -> bool:
+        """Drop a correction: the entity loses that link, and the linker may look the name up again."""
+        key = next((c.key for c in self.graph.list_link_overrides() if c.id == link_id), None)
+        gone = self.graph.delete_link_override(link_id)
+        if gone:
+            self._dropped_links.add(key)
+            self.resolve()
+        return gone
 
     def _link(self, entities: list[Entity]) -> None:
         for e in entities:

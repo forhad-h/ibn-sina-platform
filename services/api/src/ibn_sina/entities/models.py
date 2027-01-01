@@ -128,6 +128,21 @@ class Override:
 
 
 @dataclass
+class LinkOverride:
+    """An analyst's decision about which Wikidata item an entity is, or that it is none of them.
+
+    Keyed by a normalised name key, like :class:`Override`, so the decision survives re-extraction and rebuilds.
+    ``wikidata_id`` of ``None`` means "this name has no item", which also stops the linker looking again.
+    """
+
+    id: str
+    key: str
+    wikidata_id: str | None
+    note: str = ""
+    created_at: datetime = field(default_factory=utcnow)
+
+
+@dataclass
 class FeedRecord:
     """A record from an upstream feed (vessel registry, sanctions list, AIS summary, OSINT event)."""
 

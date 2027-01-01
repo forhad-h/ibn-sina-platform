@@ -19,6 +19,7 @@ from ibn_sina.entities.models import (
     Edge,
     Entity,
     FeedRecord,
+    LinkOverride,
     Mention,
     Override,
     RelationEvidence,
@@ -74,6 +75,12 @@ class GraphStore(Protocol):
 
     def delete_override(self, override_id: str) -> bool: ...
 
+    def list_link_overrides(self) -> list[LinkOverride]: ...
+
+    def set_link_override(self, link: LinkOverride) -> LinkOverride: ...
+
+    def delete_link_override(self, link_id: str) -> bool: ...
+
     def stats(self) -> dict[str, Any]: ...
 
 
@@ -100,6 +107,7 @@ class MemoryGraphStore:
         self._relations: dict[str, RelationEvidence] = {}
         self._entities: dict[str, Entity] = {}
         self._overrides: dict[str, Override] = {}
+        self._links: dict[str, LinkOverride] = {}
         self._feeds: dict[str, FeedRecord] = {}
         self._lock = threading.RLock()
         self._doc_titles: Any = None  # callable(document_id) -> (title, page lookup) set by the service
@@ -272,6 +280,20 @@ class MemoryGraphStore:
         with self._lock:
             return self._overrides.pop(override_id, None) is not None
 
+    def list_link_overrides(self) -> list[LinkOverride]:
+        return sorted(self._links.values(), key=lambda link: link.created_at)
+
+    def set_link_override(self, link: LinkOverride) -> LinkOverride:
+        with self._lock:
+            for old in [link_id for link_id, x in self._links.items() if x.key == link.key]:
+                del self._links[old]  # one decision per name
+            self._links[link.id] = link
+        return link
+
+    def delete_link_override(self, link_id: str) -> bool:
+        with self._lock:
+            return self._links.pop(link_id, None) is not None
+
     def stats(self) -> dict[str, Any]:
         by_type: dict[str, int] = defaultdict(int)
         for e in self._entities.values():
@@ -279,4 +301,5 @@ class MemoryGraphStore:
         typed = sum(1 for r in self._relations.values() if r.relation_type != CO_MENTION)
         return {"entities": len(self._entities), "by_type": dict(by_type), "mentions": len(self._mentions),
                 "relation_evidence": typed, "co_mentions": len(self._relations) - typed,
-                "feeds": len({f.source for f in self._feeds.values()}), "overrides": len(self._overrides)}
+                "feeds": len({f.source for f in self._feeds.values()}), "overrides": len(self._overrides),
+                "link_overrides": len(self._links)}

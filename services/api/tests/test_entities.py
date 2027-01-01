@@ -393,3 +393,45 @@ def test_wikidata_linker_gives_up_after_the_last_try():
     with pytest.raises(httpx.HTTPStatusError):
         linker.link(Entity("1", "Oman", "location"))
     assert len(calls) == 2
+
+
+def test_an_analyst_corrects_a_wikidata_link_and_the_linker_leaves_it_alone():
+    """A wrong link is the analyst's to put right, and the correction outlives a rebuild."""
+    looked_up: list[str] = []
+
+    class Linker:
+        def link(self, entity):
+            looked_up.append(entity.canonical_name)
+            return "Q999999"  # the wrong item, every time
+
+    svc = build_services(memory_settings())
+    try:
+        name = "msma-incident-report-ir-2026-017.md"
+        svc.ingestor.ingest_bytes(name, (SAMPLES / name).read_bytes())
+        ent = svc.entities
+        ent.linker = Linker()
+        ent.resolve()
+        kd = _one(svc, "Kestrel Dawn")
+        assert kd.wikidata_id == "Q999999" and looked_up
+
+        fixed = ent.set_link(kd.id, "Q842", "that item is a different ship")
+        assert fixed.wikidata_id == "Q842" and fixed.identifiers["wikidata"] == ["Q842"]
+        assert [(c.wikidata_id, c.note) for c in ent.link_overrides()] == [("Q842", "that item is a different ship")]
+
+        looked_up.clear()
+        ent.rebuild()
+        assert _one(svc, "Kestrel Dawn").wikidata_id == "Q842"  # survives a rebuild
+        assert "Kestrel Dawn" not in looked_up, "the linker should not look up a name the analyst has decided"
+
+        # "none of them" is a decision too, and dropping it lets the linker look again
+        ent.set_link(kd.id, None, "fictional vessel")
+        after = _one(svc, "Kestrel Dawn")
+        assert after.wikidata_id is None and "wikidata" not in after.identifiers
+        ent.delete_link_override(ent.link_overrides()[0].id)
+        assert _one(svc, "Kestrel Dawn").wikidata_id == "Q999999"
+        assert ent.link_overrides() == []
+
+        with pytest.raises(ValueError):
+            ent.set_link(kd.id, "not-an-item")
+    finally:
+        svc.close()
