@@ -67,7 +67,9 @@ against the passages it cited (or everything retrieved, when it cited nothing). 
 * Every change, in the `local-models` job: Qwen2.5 1.5B on the CPU grades the calibration set, and at least 90%
   of the answers must come back with a usable verdict (`--min-graded 0.9`), which is what proves the judge path
   works against a real model. Its agreement with the labels is printed, not gated: a 1.5B model is not a judge
-  to trust.
+  to trust. Measured on CI's processor: all 16 answers came back with a usable verdict, and it agreed with
+  0.689 of the labels, below the lexical stand-in's 0.885. So the path works and the model does not; a judge
+  is worth trusting at 0.9, which is what the gate asks of Claude.
 * When the repository has an `ANTHROPIC_API_KEY` secret: Claude grades the calibration set (agreement ≥ 0.9) and
   chat answers (faithfulness ≥ 0.9, citation support ≥ 0.9, relevance ≥ 0.85). The step is skipped without it.
 
