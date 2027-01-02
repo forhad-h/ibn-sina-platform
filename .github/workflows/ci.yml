@@ -429,6 +429,8 @@ jobs:
           helm lint $chart --strict
           helm lint $chart --strict -f $chart/values-production.yaml
           helm lint $chart --strict -f $chart/values-production.yaml -f $chart/values-gpu.yaml
+          helm lint deploy/helm/image-policy --strict
+          helm template image-policy deploy/helm/image-policy > /tmp/helm-image-policy.yaml
           helm template ibn-sina $chart -n ibn-sina > /tmp/helm-trial.yaml
           helm template ibn-sina $chart -n ibn-sina -f $chart/values-production.yaml > /tmp/helm-production.yaml
           helm template ibn-sina $chart -n ibn-sina -f $chart/values-production.yaml -f $chart/values-gpu.yaml \
@@ -782,6 +784,35 @@ jobs:
           name: image-sbom
           path: .tmp/images/
           if-no-files-found: ignore
+
+  image-policy:
+    # Only Ibn Sina's own image, signed by this repository's workflows, may run on a cluster. On a kind cluster of
+    # its own, a signed image runs pinned to its verified digest, an unsigned copy is refused by the Kyverno
+    # policy, and an image the policy doesn't cover (standing in for Postgres, Keycloak and the rest, which come
+    # from other people) still runs. The same policy and check the haytham-platform and majid-platform builds run.
+    name: Signed images only (admission policy on kind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write  # keyless signing of the check image: a certificate for this workflow run
+    # A pull request from a fork gets no signing identity, so there is nothing to check.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - uses: sigstore/cosign-installer@v3
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: policy
+          config: deploy/kind/registry.yaml
+          version: v0.31.0
+      - name: Kyverno and the policy; signed, unsigned and uncovered pods
+        env:
+          TAG: ${{ github.sha }}
+        run: scripts/k8s_image_policy_drill.sh
 
   docker:
     runs-on: ubuntu-latest

@@ -1,0 +1,14 @@
+# A kind cluster that pulls from a plain-HTTP registry on the kind network (the
+# admission check, scripts/k8s_image_policy_drill.sh): containerd reads per-registry
+# settings from /etc/containerd/certs.d, where the script writes the registry's.
+# A throwaway cluster for the signature check alone, separate from the multi-node
+# cluster the other drills use.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: policy
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane

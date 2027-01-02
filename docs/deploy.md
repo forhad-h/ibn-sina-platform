@@ -98,7 +98,8 @@ cosign verify-attestation --type cyclonedx --certificate-identity-regexp \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com <registry>/ibn-sina-api@sha256:<digest>
 ```
 
-Verify the digest, never a tag: a tag can be moved to another image. `scripts/image_scan.sh` runs the same scan
+On Kubernetes, `deploy/helm/image-policy` makes the cluster do this check itself at admission
+(docs/kubernetes.md). Verify the digest, never a tag: a tag can be moved to another image. `scripts/image_scan.sh` runs the same scan
 locally (it needs Docker), and fails on any HIGH or CRITICAL vulnerability a fixed package exists for. An
 air-gapped site should verify on the connected machine, before `docker save`, because Fulcio and Rekor are
 public services.

@@ -1,0 +1,17 @@
+# Ibn Sina's own image may run only when this repository's workflows signed it
+# (Sigstore keyless, CI's image job) and attested its CycloneDX SBOM. A Kyverno
+# ClusterPolicy, so Kyverno must run in the cluster. Only the images named below
+# are checked: a deployment also runs Postgres, Keycloak, vLLM, Caddy and an
+# object store, which come from other people and are left untouched.
+# Which images it covers: Ibn Sina's own, as a real registry deploy names them.
+images:
+  - ghcr.io/forhad-h/ibn-sina-api*
+# Who may have signed: this repository's workflows, through GitHub's OIDC.
+signer:
+  subjectRegExp: ^https://github\.com/forhad-h/ibn-sina-platform/\.github/workflows/.+$
+  issuer: https://token.actions.githubusercontent.com
+  rekorUrl: https://rekor.sigstore.dev
+# Also require the SBOM attestation (cosign attest --type cyclonedx).
+requireSbom: true
+# Enforce refuses a pod with an unsigned image; Audit only reports it.
+failureAction: Enforce

@@ -133,6 +133,24 @@ deleted. To rebuild on a new cluster, install the same way with `replicatedPostg
 a new `objectStore.serverName` so the new database doesn't write over the archive it reads. `restore.targetTime`
 stops the replay at a point in time, for example just before a bad change.
 
+## Only signed images
+
+A cluster can be made to run Ibn Sina's own image only when this repository's workflows signed it and attested
+its SBOM. `deploy/helm/image-policy` is a Kyverno ClusterPolicy that checks the Sigstore keyless signature at
+admission and pins each admitted pod to the digest it verified, so a tag that has been moved since cannot slip
+through. Install Kyverno, then the policy:
+
+```
+helm upgrade --install kyverno oci://ghcr.io/kyverno/charts/kyverno -n kyverno --create-namespace
+helm upgrade --install image-policy deploy/helm/image-policy
+```
+
+`values.yaml` names the images it covers (`ghcr.io/forhad-h/ibn-sina-api*`). Everything the deployment runs
+beside the API, such as Postgres, Keycloak, vLLM, Caddy and the object store, comes from other people and is left
+untouched; the policy never blocks them. `failureAction: Audit` reports instead of refusing, for a first run.
+Kyverno reaches Rekor and Fulcio over the network, so an air-gapped cluster should verify the image before it is
+carried across (docs/deploy.md) rather than rely on this policy.
+
 ## Tested
 
 CI (`kubernetes` job): the chart passes `helm lint --strict` and its rendered output passes kubeconform with
@@ -142,6 +160,11 @@ cluster and checked by `scripts/k8s_smoke.sh`: two API replicas ready, running a
 filesystem; ready and healthy through the Service; samples ingested and a cited answer; a signed briefing rendered
 by one replica that each replica downloads and verifies; and a rolling restart after which the documents are still
 there. The job then removes that deployment, installs the Helm chart instead and runs the same checks on it.
+
+CI's `image-policy` job puts the admission policy on a kind cluster of its own with a registry on the kind
+network: an image this workflow signed runs and its pod is pinned to the verified digest, an unsigned copy of the
+same image is refused by the policy, and an image the policy does not cover still runs. The
+haytham-platform and majid-platform builds run the same check on theirs.
 
 The kind cluster has a control plane and three worker machines in two zones, two in zone-a and one in zone-b
 (`deploy/kind/multi-node.yaml`), so spreading over machines alone could leave every replica in zone-a. After
@@ -204,5 +227,6 @@ object storage backups have been checked against RustFS (not AWS S3, Google Clou
 role instead of keys), scaling and zones have been seen only on kind, with zones as node labels (not with the cluster autoscaler adding
 nodes, or a cloud zone failing, which can differ from switched-off machines), the egress policy has been checked with kind's network plugin, Calico and
 Cilium (CI's `kubernetes-cni` job) but not a cloud provider's own plugin, and the GPU components have never started
-(no GPUs). The chart is not
+(no GPUs). The admission policy has been proven on kind against an image CI signed, not against a real registry
+deploy with Kyverno reading signatures over the internet. The chart is not
 published to a chart repository; install it from the repository.

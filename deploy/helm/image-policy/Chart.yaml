@@ -1,0 +1,5 @@
+apiVersion: v2
+name: image-policy
+description: Only the Ibn Sina images that this repository's workflows signed, with their SBOM attested, may run (a Kyverno policy)
+type: application
+version: 0.1.0
