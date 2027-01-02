@@ -1,0 +1,38 @@
+{{- $attestor := dict "entries" (list (dict "keyless" (dict "subjectRegExp" .Values.signer.subjectRegExp "issuer" .Values.signer.issuer "rekor" (dict "url" .Values.signer.rekorUrl)))) }}
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: ibn-sina-signed-images
+  labels:
+    app.kubernetes.io/name: image-policy
+    app.kubernetes.io/part-of: ibn-sina
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    policies.kyverno.io/title: Only signed Ibn Sina images
+    policies.kyverno.io/description: >-
+      Ibn Sina's own image runs only when this repository's workflows signed it
+      (Sigstore keyless) and attested its SBOM. Pods are pinned to the verified digest.
+      Everything the deployment runs beside it (Postgres, Keycloak, vLLM, Caddy, the
+      object store) comes from other people and is outside this policy.
+spec:
+  background: false
+  webhookTimeoutSeconds: 30
+  rules:
+    - name: signed-by-ibn-sina-workflows
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      verifyImages:
+        - imageReferences: {{- toYaml .Values.images | nindent 12 }}
+          failureAction: {{ .Values.failureAction }}
+          # The pod runs the digest that was verified, never a tag that moved since.
+          mutateDigest: true
+          verifyDigest: true
+          required: true
+          attestors: {{- toYaml (list $attestor) | nindent 12 }}
+          {{- if .Values.requireSbom }}
+          attestations:
+            - type: https://cyclonedx.org/bom
+              attestors: {{- toYaml (list $attestor) | nindent 16 }}
+          {{- end }}
