@@ -92,6 +92,30 @@ def test_find_an_entity_and_read_its_dossier(phone: Page):
     no_sideways_scroll(phone, "Entities, with a dossier")
 
 
+def test_an_analyst_fixes_a_link_from_a_phone(phone: Page):
+    """The dossier's analyst controls open inline rows of fields and buttons, which have to fit a phone."""
+    phone.click("#tab-ent")
+    phone.fill("#ent-q", "Kestrel")
+    phone.press("#ent-q", "Enter")
+    expect(phone.locator("#dossier")).to_contain_text("Kestrel", timeout=SLOW)
+
+    phone.click("#wikidata-fix")
+    no_sideways_scroll(phone, "Entities, with the link form open")
+    phone.fill("#wikidata-input", "Q842")
+    phone.click("#wikidata-form button[type=submit]")
+    expect(phone.locator("#wikidata-row")).to_contain_text("Link saved.", timeout=SLOW)
+    no_sideways_scroll(phone, "Entities, after saving a link")
+
+    phone.click("#merge-open")
+    no_sideways_scroll(phone, "Entities, with the merge form open")
+    if phone.locator("#split-open").count():
+        phone.click("#split-open")
+        no_sideways_scroll(phone, "Entities, with the split form open")
+
+    phone.click("#wikidata-undo")  # leave the graph as the documents left it
+    expect(phone.locator("#wikidata-row")).to_contain_text("Correction dropped.", timeout=SLOW)
+
+
 @pytest.mark.skipif(not AXE, reason="set IBN_SINA_AXE_JS (axe-core)")
 def test_no_accessibility_problems_on_a_phone(phone: Page):
     phone.fill("#q", "How many visitors can one escort accompany?")
