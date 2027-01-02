@@ -147,6 +147,9 @@ because it called ships people.
   models in CI's `ner-models` job, and the Wikidata linker against the real wikidata.org in `entity-linker`.
 - A name that two prominent places share links to whichever Wikidata ranks first; an analyst puts that right in
   the dossier.
+- On a phone (390x844, WebKit with touch, and Firefox at that size) an analyst opens a dossier, fixes the
+  Wikidata link and takes the correction back, and every form the controls open fits the screen
+  (e2e/test_phone.py).
 - The Entities tab is driven in Chromium, Firefox and WebKit in CI (search, dossier, evidence panel, and the
   graph: clicking a circle opens its dossier, clicking a relation line shows its evidence, and both work from the
   keyboard with Enter or Space; e2e/test_browser.py). No two lines lie on top of each other: a pair with a typed
